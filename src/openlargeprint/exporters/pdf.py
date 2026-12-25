@@ -40,7 +40,6 @@ from openlargeprint.text.bidi import reorder_bidi_line, shape_arabic
 from .base import BaseExporter, ExportOptions, PaperSize
 from .common import (
     BLANK_TOKEN,
-    PRINT_REMINDER,
     caption_label,
     has_original_crop,
     is_retained_page,
@@ -51,8 +50,10 @@ from .common import (
     split_marker,
     styled_segments,
     table_as_entries,
+    table_note,
 )
 from .fonts import FontSet, markup, output_fonts
+from .labels import document_language, label
 
 # Kept for callers that size images against the frame.
 FRAME_PADDING_PT = 0.0
@@ -126,13 +127,15 @@ class RtlParagraph(Flowable):
 class _NumberedCanvas(canvas.Canvas):
     """Two passes: page count is known only after layout (OUT-009)."""
 
-    def __init__(self, *args, footer_size: float = 12.0, font: str = "Helvetica", **kwargs):
+    def __init__(self, *args, footer_size: float = 12.0, font: str = "Helvetica", language: str = "en",
+                 arabic_font: str = "Helvetica", **kwargs):
         super().__init__(*args, **kwargs)
         self._saved: List[dict] = []
         self.olp_sources: set = set()
         self.olp_current: Optional[int] = None
         self._footer_size = footer_size
-        self._footer_font = font
+        self._footer_font = arabic_font if language == "ar" else font
+        self._language = language
 
     def showPage(self):
         self._saved.append(dict(self.__dict__))
@@ -153,16 +156,23 @@ class _NumberedCanvas(canvas.Canvas):
         if not pages:
             source = ""
         elif len(pages) == 1:
-            source = f"Original page {pages[0]}"
+            source = label(self._language, "original_page", page=pages[0])
         else:
-            source = f"Original pages {pages[0]}–{pages[-1]}"
+            source = label(self._language, "original_pages", first=pages[0], last=pages[-1])
+        sheet = label(self._language, "page_of", page=self._pageNumber, total=total)
         self.saveState()
         self.setFillColor(MUTED)
         self.setFont(self._footer_font, self._footer_size)
         margin = 18 * mm
-        if source:
-            self.drawString(margin, 10 * mm, source)
-        self.drawRightString(width - margin, 10 * mm, f"Page {self._pageNumber} of {total}")
+        if self._language == "ar":
+            # Right to left: the source pages start on the right, the sheet number ends on the left.
+            if source:
+                self.drawRightString(width - margin, 10 * mm, reorder_bidi_line(source, TextDirection.RTL))
+            self.drawString(margin, 10 * mm, reorder_bidi_line(sheet, TextDirection.RTL))
+        else:
+            if source:
+                self.drawString(margin, 10 * mm, source)
+            self.drawRightString(width - margin, 10 * mm, sheet)
         self.restoreState()
 
 
@@ -189,22 +199,23 @@ class PdfExporter(BaseExporter):
             page_size, margin = A4, 18 * mm
         bottom = margin + 8 * mm  # room for the footer
         fonts = output_fonts()
+        language = document_language(doc)
         template = _Doc(
             str(output_path), pagesize=page_size, leftMargin=margin, rightMargin=margin,
             topMargin=margin, bottomMargin=bottom,
-            title=doc.metadata.title or "Large print", author="OpenLargePrint",
+            title=doc.metadata.title or label(language, "untitled"), author="OpenLargePrint", lang=language,
             subject=f"Large print, {options.body_pt:g} pt. Print at 100% (actual size).",
             creator="OpenLargePrint",
         )
         frame = Frame(margin, bottom, page_size[0] - 2 * margin, page_size[1] - margin - bottom,
                       leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0, id="body")
         template.addPageTemplates([PageTemplate(id="page", frames=[frame])])
-        self._prepare(options, frame._width, frame._height, pages_by_number(doc))
+        self._prepare(options, frame._width, frame._height, pages_by_number(doc), language)
 
         story: List[object] = []
         if doc.metadata.title:
             story.append(Paragraph(markup(doc.metadata.title, fonts), self._styles["doc_title"]))
-        story.append(Paragraph(markup(PRINT_REMINDER, fonts), self._styles["note"]))
+        story.append(self._label(label(language, "print_reminder"), "note"))
         story.append(Spacer(1, options.body_pt * 0.4))
         blocks = doc.blocks
         for index, block in enumerate(blocks):
@@ -214,16 +225,17 @@ class PdfExporter(BaseExporter):
                 item.olp_page = block.source_page
             story.extend(flowables)
         if not blocks:
-            story.append(Paragraph("This document has no readable content.", self._styles["body"]))
+            story.append(self._label(label(language, "no_content"), "body"))
 
         footer = max(12.0, options.body_pt * 0.6)
-        template.build(story, canvasmaker=lambda *a, **k: _NumberedCanvas(*a, footer_size=footer,
-                                                                           font=fonts.regular, **k))
+        template.build(story, canvasmaker=lambda *a, **k: _NumberedCanvas(
+            *a, footer_size=footer, font=fonts.regular, arabic_font=fonts.arabic, language=language, **k))
         return output_path
 
     def _prepare(self, options: ExportOptions, width: float, height: float,
-                 pages: Optional[Dict[int, PageMetadata]] = None) -> None:
+                 pages: Optional[Dict[int, PageMetadata]] = None, language: str = "en") -> None:
         """Fonts, styles and frame size used while building flowables."""
+        self._lang = language
         self._fonts = output_fonts()
         self._styles = self._make_styles(options, self._fonts)
         self._options = options
@@ -298,6 +310,11 @@ class PdfExporter(BaseExporter):
     def _style(self, key: str, rtl: bool) -> ParagraphStyle:
         return self._styles[f"{key}_rtl" if rtl else key]
 
+    def _label(self, text: str, key: str):
+        """The app's own words (markers, notes), set in the book's direction."""
+        rtl = self._lang == "ar"
+        return self._paragraph(self._text(text, rtl), self._style(key, rtl))
+
     def _block(self, block: Block, following: Optional[Block]) -> List[object]:
         options = self._options
         rtl = block.text_direction == TextDirection.RTL
@@ -312,8 +329,8 @@ class PdfExporter(BaseExporter):
             else:
                 out.append(CondPageBreak(b * 6))
             out.append(HRFlowable(width="100%", thickness=0.8, color=RULE, spaceBefore=b * 0.8, spaceAfter=b * 0.25))
-            label = page_label(block.page_marker, self._pages.get(block.page_marker))
-            out.append(Paragraph(markup(label, self._fonts), self._styles["marker"]))
+            out.append(self._label(page_label(block.page_marker, self._pages.get(block.page_marker), self._lang),
+                                   "marker"))
             return out
 
         if block.type in (BlockType.TITLE, BlockType.HEADING):
@@ -348,16 +365,21 @@ class PdfExporter(BaseExporter):
             return out
 
         if block.type == BlockType.CAPTION:
-            label = caption_label(block)
+            lead = caption_label(block, self._lang)
             text = self._text(block.text or "", rtl, block)
-            label_markup = f'<font name="{self._fonts.bold_italic}">{markup(label, self._fonts)}</font>' if label else ""
-            if rtl:
-                if label:
-                    out.append(Paragraph(label_markup, ParagraphStyle(
-                        "CaptionLabelRtl", parent=self._style("caption", rtl), keepWithNext=1, spaceAfter=0)))
+            if lead and (rtl or self._lang == "ar"):
+                lead_rtl = self._lang == "ar"
+                lead_style = ParagraphStyle("CaptionLabel", parent=self._style("caption", lead_rtl), keepWithNext=1,
+                                            spaceAfter=0)
+                if not lead_rtl:
+                    lead_style.fontName = self._fonts.bold_italic
+                out.append(self._paragraph(self._text(lead.strip(), lead_rtl), lead_style))
                 out.append(self._paragraph(text, self._style("caption", rtl)))
+            elif lead:
+                lead_markup = f'<font name="{self._fonts.bold_italic}">{markup(lead, self._fonts)}</font>'
+                out.append(Paragraph(lead_markup + text, self._style("caption", rtl)))
             else:
-                out.append(Paragraph(label_markup + text, self._style("caption", rtl)))
+                out.append(self._paragraph(text, self._style("caption", rtl)))
             return out
 
         if block.type == BlockType.FOOTNOTE:
@@ -403,14 +425,14 @@ class PdfExporter(BaseExporter):
         return out
 
     def _note(self, block: Block, out: List[object]) -> None:
-        note = reader_note(block)
+        note = reader_note(block, self._lang)
         if note:
-            out.append(Paragraph(markup(note, self._fonts), self._styles["note"]))
+            out.append(self._label(note, "note"))
         asset = block.image_asset
         if has_original_crop(block) and asset.file_path and Path(asset.file_path).exists():
             width, height = picture_size(block, self._width, self._height, self._options.body_pt)
             image = PlatypusImage(self._picture_path(asset.file_path), width=width, height=height)
-            image.hAlign = "LEFT"
+            image.hAlign = "RIGHT" if self._lang == "ar" else "LEFT"
             out.extend([image, Spacer(1, self._options.body_pt * 0.5)])
 
     def _picture_path(self, path: str) -> str:
@@ -437,9 +459,9 @@ class PdfExporter(BaseExporter):
             return out
         cell_pt = max(14.0, b * 0.88)
         fit = evaluate_table_fit(table, available_width=self._width, font_pt=cell_pt, min_readable_pt=14.0)
-        notes = [w for w in [reader_note(block), fit.warning] if w]
+        notes = [w for w in [reader_note(block, self._lang), table_note(fit, self._lang)] if w]
         for note in dict.fromkeys(notes):
-            out.append(Paragraph(markup(note, self._fonts), self._styles["note"]))
+            out.append(self._label(note, "note"))
         if block.image_asset and block.image_asset.file_path and Path(block.image_asset.file_path).exists():
             width, height = picture_size(block, self._width, self._height, b)
             out.append(PlatypusImage(self._picture_path(block.image_asset.file_path), width=width, height=height))

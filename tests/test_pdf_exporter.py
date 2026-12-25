@@ -166,13 +166,18 @@ def test_arabic_paragraph_lines_stay_in_reading_order(tmp_path):
     textpage = page.get_textpage()
     chars = [(textpage.get_charbox(i), textpage.get_text_range(i, 1)) for i in range(textpage.count_chars())]
     lines = {}
+    reminder_rows = []
     for (left, bottom, right, top), ch in chars:
+        row = round((top + bottom) / 2 / 8)
+        if ch in "«»%":
+            reminder_rows.append(row)  # the print reminder above the text, in Arabic too
         if ch.strip() and any("؀" <= c <= "ۿ" or c.isascii() for c in ch):
-            lines.setdefault(round((top + bottom) / 2 / 8), []).append((left, ch))
+            lines.setdefault(row, []).append((left, ch))
     def arabic(ch):
         return "\u0600" <= ch <= "\u06ff" or "\ufb50" <= ch <= "\ufeff"
 
-    body = [sorted(v) for k, v in sorted(lines.items(), reverse=True) if any(arabic(c) for _, c in v)]
+    body = [sorted(v) for k, v in sorted(lines.items(), reverse=True)
+            if k < min(reminder_rows) and any(arabic(c) for _, c in v)]
     assert len(body) >= 2, "the paragraph should wrap onto several lines"
 
     painted = ["".join(ch for _, ch in line) for line in body]  # each line left to right
