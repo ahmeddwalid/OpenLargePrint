@@ -254,12 +254,32 @@ def _check_expectations(
             mismatches.append(f"expected text is missing from the output: {keyword!r}")
 
     if metrics is not None:
+        if "max_cer" in expected:
+            ceiling = float(expected["max_cer"])  # type: ignore[arg-type]
+            if metrics.cer is None:
+                mismatches.append("no reference transcript, so the recognised text could not be checked")
+            elif metrics.cer > ceiling:
+                mismatches.append(f"character error rate {metrics.cer:.3f} is above the limit {ceiling:.2f}")
         if expected.get("has_table") and metrics.table_score <= 0.0:
             mismatches.append("a table was expected but no table structure was detected")
         if expected.get("has_images") and metrics.image_retention <= 0.0:
             mismatches.append("images were expected but none were retained")
 
     return mismatches
+
+
+def _missing_models() -> List[str]:
+    """Pinned models that are not installed or fail their SHA-256 check."""
+    from openlargeprint.models.manager import ModelManager
+
+    manager = ModelManager()
+    missing = []
+    for key in manager.catalog.list_defaults():
+        try:
+            manager.get_model_path(key, verify=True)
+        except Exception:
+            missing.append(key)
+    return missing
 
 
 class BenchmarkCase(BaseModel):
@@ -300,6 +320,9 @@ class BenchmarkReport(BaseModel):
     average_speed_s_per_page: float = 0.0
     peak_ram_mb: float = 0.0
     expectation_failures: int = 0
+    # Pinned models that were not installed and verified: their results do not
+    # describe the shipped pipeline, so the gate fails (SEC-006, QA-003).
+    missing_models: List[str] = Field(default_factory=list)
 
     def to_markdown_table(self) -> str:
         """Format benchmark results as a clean Markdown table (anti-slop, subject-grounded)."""
@@ -336,6 +359,7 @@ class BenchmarkRunner:
 
     def run_benchmark(self, out_dir: Optional[Path | str] = None) -> BenchmarkReport:
         """Execute all benchmark cases and compile full metrics report."""
+        missing_models = _missing_models()
         cases = self.builder.build_all()
         target_out = Path(out_dir) if out_dir else self.corpus_dir / "outputs"
         target_out.mkdir(parents=True, exist_ok=True)
@@ -513,6 +537,7 @@ class BenchmarkRunner:
             average_speed_s_per_page=avg_speed,
             peak_ram_mb=round(get_current_ram_mb(), 2),
             expectation_failures=sum(1 for r in results.values() if r.expectation_mismatches),
+            missing_models=missing_models,
         )
 
         return report

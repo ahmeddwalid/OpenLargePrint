@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 from openlargeprint.qa import (
     BenchmarkCorpusBuilder,
     BenchmarkReport,
@@ -120,6 +122,10 @@ def test_benchmark_reports_expectation_mismatches(tmp_path: Path):
     BenchmarkCase.expected_* existed but nothing read it, so a case could lose
     pages, lose its table, or lose its text and still be reported as a pass.
     """
+    from openlargeprint.qa.benchmark import _missing_models
+
+    if _missing_models():
+        pytest.skip("The accuracy gate needs the pinned models: run scripts/fetch_models.py")
     runner = BenchmarkRunner(corpus_dir=tmp_path / "corpus")
     report = runner.run_benchmark(out_dir=tmp_path / "results")
 
@@ -128,3 +134,38 @@ def test_benchmark_reports_expectation_mismatches(tmp_path: Path):
         for name, result in report.results.items()
         if result.expectation_mismatches
     ]
+
+
+def test_wrong_recognised_text_fails_the_gate():
+    """A scanned case is checked against its text, not only its page count (QA-001, QA-002)."""
+    from openlargeprint.qa.benchmark import _check_expectations
+    from openlargeprint.qa.metrics import EvaluationMetrics
+
+    def metrics(cer):
+        return EvaluationMetrics(cer=cer, wer=cer, reading_order_score=1.0, table_score=1.0, image_retention=1.0,
+                                 page_anchor_fidelity=1.0, speed_sec_per_page=1.0, peak_ram_mb=1.0)
+
+    def check(case, cer):
+        return _check_expectations(case, page_count=1, hyp_text="", metrics=metrics(cer), was_rejected=False)
+
+    assert check("skewed_page", 0.0) == []
+    assert check("skewed_page", 1.0) == ["character error rate 1.000 is above the limit 0.10"]
+    assert check("arabic_scan", 0.887) == ["character error rate 0.887 is above the limit 0.20"]
+    assert check("scanned_english", None) == ["no reference transcript, so the recognised text could not be checked"]
+    assert check("born_digital_english", 1.0) != []  # native text keeps its keyword check
+
+
+def test_missing_models_fail_the_gate(monkeypatch, capsys):
+    """Results without the pinned models do not describe the shipped pipeline (SEC-006, QA-003)."""
+    import sys
+    from openlargeprint import cli
+    from openlargeprint.qa import benchmark
+
+    report = BenchmarkReport(timestamp="t", total_cases=0, passed_cases=0, failed_cases=0,
+                             missing_models=["arabic_PP-OCRv5_rec_mobile"])
+    monkeypatch.setattr(benchmark.BenchmarkRunner, "run_benchmark", lambda self, out_dir=None: report)
+    monkeypatch.setattr(sys, "argv", ["openlargeprint", "benchmark", "--fail-on-mismatch"])
+    assert cli.main() == 1
+    assert "arabic_PP-OCRv5_rec_mobile" in capsys.readouterr().out
+    monkeypatch.setattr(sys, "argv", ["openlargeprint", "benchmark"])
+    assert cli.main() == 0

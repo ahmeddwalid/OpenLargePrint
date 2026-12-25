@@ -205,12 +205,17 @@ def main() -> int:
                 f"\nCases: {report.total_cases} | converted: {report.passed_cases} "
                 f"| conversion failures: {report.failed_cases}"
             )
+            if report.missing_models:
+                print("Pinned models not installed, so these results do not describe the shipped pipeline: "
+                      + ", ".join(report.missing_models) + ". Run scripts/fetch_models.py.")
             if report.expectation_failures:
                 print(f"Expectation mismatches: {report.expectation_failures}")
                 for case_name, case_result in report.results.items():
                     for mismatch in case_result.expectation_mismatches:
                         print(f"  - {case_name}: {mismatch}")
-            if args.fail_on_mismatch and report.expectation_failures:
+            if args.out_dir:
+                (args.out_dir / "report.json").write_text(report.model_dump_json(indent=2), encoding="utf-8")
+            if args.fail_on_mismatch and (report.expectation_failures or report.missing_models):
                 return 1
             return 0
 
