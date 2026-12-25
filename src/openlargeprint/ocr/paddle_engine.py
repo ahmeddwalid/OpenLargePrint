@@ -18,6 +18,7 @@ from typing import List, Optional, Tuple
 from PIL import Image
 
 from openlargeprint.security.isolation import log_safe_info
+from openlargeprint.security.validator import MAX_IMAGE_DIMENSION
 from .base import CancellationToken, EngineCapabilities, EnginePageResult, OcrDetectedLine, OcrWord
 from .worker import OcrWorker
 
@@ -64,6 +65,12 @@ class PaddleRapidOcrEngine:
         params = {
             "Global.log_level": "error",
             "Global.use_cls": True,
+            # Detection finds lines on a copy at most 2000 px long ("max" mode);
+            # the lines are then cut from the page as rendered. RapidOCR's
+            # default shrinks the whole page to 2000 px first, which reads a
+            # 300 dpi A4 scan at about 170 dpi and loses Arabic dots.
+            "Global.max_side_len": MAX_IMAGE_DIMENSION,
+            "Det.limit_type": "max",
             "Det.model_path": str(det),
             "Det.ocr_version": OCRVersion.PPOCRV6, "Det.model_type": ModelType.SMALL,
             "Cls.model_path": str(cls),

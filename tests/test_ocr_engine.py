@@ -145,3 +145,15 @@ def test_sideways_scans_are_turned_upright():
     assert recognised_quarter(line(0, -40)) == 1  # text runs up the page
     assert recognised_quarter(line(-40, 0)) == 2  # upside down
     assert recognised_quarter(EnginePageResult(lines=[])) == 0
+
+
+def test_lines_are_read_from_the_full_resolution_page():
+    # A 300 dpi A4 page is 2481 x 3508 px; it must not be shrunk before lines
+    # are cut out, while detection keeps working on a smaller copy.
+    engine = PaddleRapidOcrEngine(language="en")
+    try:
+        rapid = engine._get_engine()
+        assert rapid.max_side_len >= 3508
+        assert rapid.text_det.get_preprocess(3508).limit_side_len <= 2000
+    finally:
+        engine.close()
