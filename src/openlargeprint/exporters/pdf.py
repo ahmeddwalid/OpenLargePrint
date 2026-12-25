@@ -102,7 +102,8 @@ class RtlParagraph(Flowable):
         return lines
 
     def _build(self, width: float) -> Paragraph:
-        visual = [self._render(reorder_bidi_line(line, TextDirection.RTL)) for line in self._lines(width)]
+        visual = [self._render(reorder_bidi_line(line, TextDirection.RTL), self.style.fontName)
+                  for line in self._lines(width)]
         return Paragraph("<br/>".join(visual), self.style)
 
     def wrap(self, availWidth, availHeight):
@@ -283,8 +284,11 @@ class PdfExporter(BaseExporter):
                 for segment, tags in styled_segments(text, block.styles if block else [], offset))
         return result.replace(BLANK_TOKEN, "<u>" + "&nbsp;" * 12 + "</u>").replace("\n", "<br/>")
 
-    def _render_line(self, visual: str) -> str:
-        return markup(visual, self._fonts).replace(BLANK_TOKEN, "<u>" + "&nbsp;" * 12 + "</u>")
+    def _render_line(self, visual: str, font: str) -> str:
+        # Check glyphs against the paragraph's own (Arabic) font: checking them against
+        # the Latin face set Arabic in the wider fallback font, so lines measured in
+        # the Arabic font overflowed and their first word wrapped onto a line of its own.
+        return markup(visual, self._fonts, base=font).replace(BLANK_TOKEN, "<u>" + "&nbsp;" * 12 + "</u>")
 
     def _paragraph(self, text: str, style: ParagraphStyle, **kwargs):
         if isinstance(text, RtlText):
