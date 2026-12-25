@@ -1,6 +1,6 @@
 # OpenLargePrint — SPEC.md (Product Contract)
 
-Status: Draft v0.1
+Status: in force. Requirements change through pull requests; `python scripts/requirement_coverage.py` lists the ones no test names yet.
 Audience: any AI coding agent or human contributor implementing this product
 Role of this document: this is the **source of truth for what the product must do**. `DESIGN.md` explains *how* it is built; `AGENTS.md` and `CONTRIBUTING.md` explain *how changes are made*. If code conflicts with this file, the code is wrong.
 
