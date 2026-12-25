@@ -205,6 +205,13 @@ def main() -> int:
                 f"\nCases: {report.total_cases} | converted: {report.passed_cases} "
                 f"| conversion failures: {report.failed_cases}"
             )
+            differing = [(name, r) for name, r in report.results.items() if r.metrics.cer]
+            if differing:
+                print("\nText that differs from the reference:")
+                for case_name, case_result in differing:
+                    read = " ".join(case_result.transcript.split())
+                    print(f"  - {case_name} (CER {case_result.metrics.cer:.3f}): "
+                          f"{read[:240] + ('...' if len(read) > 240 else '')!r}")
             if report.missing_models:
                 print("Pinned models not installed, so these results do not describe the shipped pipeline: "
                       + ", ".join(report.missing_models) + ". Run scripts/fetch_models.py.")

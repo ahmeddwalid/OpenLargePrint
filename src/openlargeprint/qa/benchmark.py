@@ -308,6 +308,7 @@ class BenchmarkResult(BaseModel):
     peak_vram_mb: float | None = None
     expectation_mismatches: List[str] = Field(default_factory=list)
     fidelity_accepted: bool | None = None
+    transcript: str = ""
 
 
 class BenchmarkReport(BaseModel):
@@ -493,6 +494,7 @@ class BenchmarkRunner:
                     expectation_mismatches=_check_expectations(
                         name, page_count=page_count, hyp_text=hyp_text, metrics=metrics, was_rejected=False
                     ),
+                    transcript=hyp_text,
                 )
 
                 if cer is not None and wer is not None:
