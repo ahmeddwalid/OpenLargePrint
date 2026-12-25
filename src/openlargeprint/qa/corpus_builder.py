@@ -404,7 +404,7 @@ CASE_EXPECTATIONS: Dict[str, Dict[str, object]] = {
     "scanned_table": {"has_table": True, "max_cer": 0.1},
     "malformed_pdf": {"expects_rejection": True},
     "scanned_english": {"page_count": 1, "max_cer": 0.1},
-    "arabic_scan": {"page_count": 1, "max_cer": 0.2},
+    "arabic_scan": {"page_count": 1, "max_cer": 0.05},
     "rotated_page": {"page_count": 1, "max_cer": 0.1},
     "skewed_page": {"page_count": 1, "max_cer": 0.1},
     "low_res_scan": {"page_count": 1, "max_cer": 0.1},

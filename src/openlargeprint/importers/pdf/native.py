@@ -44,7 +44,7 @@ from openlargeprint.ir.models import (
 )
 from openlargeprint.layout.detector import get_layout_detector
 from openlargeprint.layout.regions import LayoutRegion, RegionKind, TEXT_KINDS, coverage
-from openlargeprint.ocr.base import CancellationToken, DocumentOcrEngine, EnginePageResult
+from openlargeprint.ocr.base import CancellationToken, DocumentOcrEngine, EnginePageResult, OcrDetectedLine
 from openlargeprint.ocr.router import OcrRouter, RoutingMode
 from openlargeprint.security.isolation import JobWorkspace, log_safe_info
 from openlargeprint.security.validator import bounded_pdf_scale
@@ -64,6 +64,9 @@ SHOW_ORIGINAL_CONFIDENCE = 0.7
 MIN_NATIVE_CHARS = 40
 # Clean print reads above 0.9; below this the other script's recogniser is tried too.
 SECOND_SCRIPT_BELOW = 0.8
+#: A line that only the second script's recogniser read is kept only when it
+#: was read this surely; a smudge or a logo reads as a few unsure letters.
+SECOND_SCRIPT_NEW_LINE = 0.8
 
 
 def _save_image(image: Image.Image, path_stem: Path, alt: str) -> ImageAsset:
@@ -87,6 +90,37 @@ def _save_image(image: Image.Image, path_stem: Path, alt: str) -> ImageAsset:
 def _language_hint(file_path: Path, sample: str) -> str:
     text = f"{file_path.stem} {sample}"
     return "ar" if sum(1 for c in text if "؀" <= c <= "ۿ") >= 3 or "arabic" in file_path.name.lower() else "en"
+
+
+def _overlap(a: OcrDetectedLine, b: OcrDetectedLine) -> float:
+    """Shared area as a share of the smaller line's box."""
+    w = min(a.x1, b.x1) - max(a.x0, b.x0)
+    h = min(a.y1, b.y1) - max(a.y0, b.y0)
+    if w <= 0 or h <= 0:
+        return 0.0
+    smaller = min((a.x1 - a.x0) * (a.y1 - a.y0), (b.x1 - b.x0) * (b.y1 - b.y0))
+    return (w * h) / smaller if smaller > 0 else 0.0
+
+
+def merge_readings(first: EnginePageResult, second: EnginePageResult) -> EnginePageResult:
+    """Combine two readings of one page, line by line.
+
+    A line read by both keeps the surer reading, the first unless the second is
+    clearly surer. A line only the second read is added when it was read surely.
+    """
+    lines = list(first.lines)
+    for line in second.lines:
+        matches = [i for i, kept in enumerate(lines) if _overlap(kept, line) > 0.5]
+        if not matches:
+            if line.confidence >= SECOND_SCRIPT_NEW_LINE:
+                lines.append(line)
+        elif len(matches) == 1 and line.confidence > lines[matches[0]].confidence + 0.05:
+            lines[matches[0]] = line
+    lines.sort(key=lambda line: (line.y0, line.x0))
+    warnings = first.warnings + [w for w in second.warnings if w not in first.warnings]
+    return EnginePageResult(lines=lines, warnings=warnings,
+                            elapse_seconds=first.elapse_seconds + second.elapse_seconds,
+                            unread_lines=min(first.unread_lines, second.unread_lines))
 
 
 def _render(page: pdfium.PdfPage, scale: float, frame: PageFrame) -> Image.Image:
@@ -420,11 +454,16 @@ class NativePdfImporter(BaseImporter):
             log_safe_info(f"Arabic recognition unavailable on page {page_num} ({type(exc).__name__})")
             language = "en"
             result, mean = run(language)
-        if self._injected_engine is None and mean < SECOND_SCRIPT_BELOW:
+        if self._injected_engine is None and (mean < SECOND_SCRIPT_BELOW or result.unread_lines):
             other = "en" if language == "ar" else "ar"
             try:
                 alternative, alt_mean = run(other)
-                if alt_mean > mean + 0.1:
+                if result.unread_lines and alternative.lines and result.lines:
+                    # Lines were found but not read: the page mixes scripts, so
+                    # each line keeps whichever reading is surer.
+                    result = merge_readings(result, alternative)
+                    mean = statistics.mean(line.confidence for line in result.lines)
+                elif alt_mean > mean + 0.1:
                     result, mean = alternative, alt_mean
             except InterruptedError:
                 raise

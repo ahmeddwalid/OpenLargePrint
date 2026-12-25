@@ -195,3 +195,21 @@ def test_tight_crop_is_not_grown():
 
     crop = _line_image(40, 0, 40)
     assert trim_to_ink(crop) is crop
+
+
+def test_latin_reader_counts_the_arabic_line_it_cannot_read(tmp_path):
+    from openlargeprint.qa.corpus_builder import BenchmarkCorpusBuilder
+
+    builder = BenchmarkCorpusBuilder(tmp_path)
+    page = Image.new("RGB", (1100, 400), color=(252, 250, 246))
+    draw = ImageDraw.Draw(page)
+    draw.text((70, 80), "Bilingual Agreement", font=ImageFont.load_default(size=34), fill=(20, 20, 20))
+    draw.text((70, 220), builder._arabic_display("تم الاتفاق بين الطرفين على شروط العقد"),
+              font=builder.arabic_font(34), fill=(20, 20, 20))
+    engine = PaddleRapidOcrEngine(language="en")
+    try:
+        result = engine._analyze_page(page, page_num=1)
+    finally:
+        engine.close()
+    assert [line.text for line in result.lines] == ["Bilingual Agreement"]
+    assert result.unread_lines == 1

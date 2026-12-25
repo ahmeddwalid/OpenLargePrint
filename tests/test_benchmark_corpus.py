@@ -151,7 +151,7 @@ def test_wrong_recognised_text_fails_the_gate():
     assert check("skewed_page", 0.0) == []
     assert check("skewed_page", 1.0) == ["character error rate 1.000 is above the limit 0.10; read: ''"]
     # The failure says what was read, so a CI log is enough to see what went wrong.
-    assert check("arabic_scan", 0.887, "عقد\nبيع") == ["character error rate 0.887 is above the limit 0.20; read: 'عقد بيع'"]
+    assert check("arabic_scan", 0.887, "عقد\nبيع") == ["character error rate 0.887 is above the limit 0.05; read: 'عقد بيع'"]
     assert check("scanned_english", None) == ["no reference transcript, so the recognised text could not be checked"]
     assert check("born_digital_english", 1.0) != []  # native text keeps its keyword check
 

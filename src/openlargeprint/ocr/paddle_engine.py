@@ -123,7 +123,10 @@ class PaddleRapidOcrEngine:
         log_safe_info(f"Initializing CPU recognizer ({threads} threads)")
 
         class InkTrimmedOCR(RapidOCR):
+            detected = 0
+
             def crop_text_regions(self, img, det_boxes):
+                self.detected = len(det_boxes)
                 return [trim_to_ink(crop) for crop in super().crop_text_regions(img, det_boxes)]
 
         self._engine = InkTrimmedOCR(params=params)
@@ -144,10 +147,12 @@ class PaddleRapidOcrEngine:
 
         engine = self._get_engine()
         start = time.perf_counter()
+        engine.detected = 0
         result = engine(np.asarray(image.convert("RGB")), return_word_box=True)
         boxes, texts, scores = result.boxes, result.txts, result.scores
         if boxes is None or texts is None or scores is None:
-            return EnginePageResult(lines=[], elapse_seconds=time.perf_counter() - start)
+            return EnginePageResult(lines=[], elapse_seconds=time.perf_counter() - start,
+                                    unread_lines=engine.detected)
         if not len(boxes) == len(texts) == len(scores):
             raise RuntimeError(f"Recognition returned incomplete results on page {page_num}.")
         word_results = list(result.word_results or ())
@@ -178,4 +183,5 @@ class PaddleRapidOcrEngine:
             if confidence < LOW_CONFIDENCE:
                 warnings.append(f"Low confidence recognition on page {page_num}")
         return EnginePageResult(lines=lines, warnings=warnings,
-                                elapse_seconds=time.perf_counter() - start)
+                                elapse_seconds=time.perf_counter() - start,
+                                unread_lines=max(0, engine.detected - len(lines)))
