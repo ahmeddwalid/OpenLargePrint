@@ -51,6 +51,10 @@ describe('Moving around a long book (OUT-010)', () => {
     await userEvent.click(screen.getByRole('button', { name: /^go$/i }));
     expect(scroll.mock.contexts.at(-1)).toHaveAttribute('id', 'p27_marker');
     expect(document.activeElement).toHaveAttribute('id', 'p27_marker');
+    // A screen reader reads the marker's own text; a focusable separator would
+    // be announced as a splitter control with a value.
+    expect(document.activeElement).not.toHaveAttribute('role');
+    expect(document.activeElement).toHaveTextContent(/27/);
 
     await userEvent.clear(screen.getByLabelText(/go to original page/i));
     await userEvent.type(screen.getByLabelText(/go to original page/i), '90');
