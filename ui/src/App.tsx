@@ -15,6 +15,7 @@ import { sidecar } from './api/sidecarClient';
 import { UpdateInfo, checkForUpdates, isUpdateDismissed } from './api/update-checker';
 import { loadSettings, proposedOutputPath, saveSettings, SavedSettings } from './api/settings';
 import { useI18n } from './i18n/i18n';
+import { describeEngineError } from './i18n/engineText';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import {
   AppTheme,
@@ -95,7 +96,6 @@ export const App: React.FC = () => {
     currentPage: 0,
     totalPages: 0,
     stage: 'idle',
-    humanMessage: '',
     percent: 0,
   });
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -169,7 +169,6 @@ export const App: React.FC = () => {
       currentPage: 0,
       totalPages: 0,
       stage: 'starting',
-      humanMessage: t('progress.starting'),
       percent: 0,
     });
 
@@ -191,7 +190,7 @@ export const App: React.FC = () => {
         setProgress(p);
       },
       onError: (err) => {
-        setErrorMessage(err);
+        setErrorMessage(describeEngineError(t, err));
         setViewMode('home');
       },
       onCancelled: () => {
@@ -349,7 +348,7 @@ export const App: React.FC = () => {
 
     // Preferred path: re-render from the already-built document (no re-extraction/OCR).
     const handled = await sidecar.exportFromIR(targetDocPath, settings, {
-      onError: (err) => setErrorMessage(err),
+      onError: (err) => setErrorMessage(describeEngineError(t, err)),
       onSuccess: (result) => setExportedFilePath(result.outputPath),
     });
     if (handled) {
@@ -361,7 +360,7 @@ export const App: React.FC = () => {
       onProgress: () => {
         /* keep the reader visible while re-exporting */
       },
-      onError: (err) => setErrorMessage(err),
+      onError: (err) => setErrorMessage(describeEngineError(t, err)),
       onCancelled: () => setErrorMessage(t('error.conversion_cancelled')),
       onSuccess: (result) => {
         // Only update the exported location; keep the full reader content intact.

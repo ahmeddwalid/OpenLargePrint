@@ -1,5 +1,7 @@
 import React from 'react';
 import { ProgressInfo } from '../types';
+import { useI18n } from '../i18n/i18n';
+import { describeProgress } from '../i18n/engineText';
 
 interface ProgressScreenProps {
   progress: ProgressInfo;
@@ -12,6 +14,8 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
   fileName,
   onCancel,
 }) => {
+  const { t } = useI18n();
+  const elapsed = Math.floor(progress.elapsedSeconds || 0);
   return (
     <section
       className="progress-container"
@@ -20,7 +24,7 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
       <div className="progress-header">
         <div>
           <h2 id="progress-title" style={{ fontSize: '1.5rem', marginBottom: '4px' }}>
-            Converting Document
+            {t('progress.title')}
           </h2>
           <p style={{ color: 'var(--text-secondary)', fontSize: '1rem' }}>
             {fileName}
@@ -39,10 +43,10 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
         aria-live="polite"
         aria-atomic="true"
       >
-        {progress.humanMessage || 'Preparing conversion...'}
+        {describeProgress(t, progress)}
       </div>
       <p style={{ color: 'var(--text-secondary)' }}>
-        Elapsed time: {Math.floor((progress.elapsedSeconds || 0) / 60)} min {Math.floor((progress.elapsedSeconds || 0) % 60)} sec
+        {t('progress.elapsed', { minutes: Math.floor(elapsed / 60), seconds: elapsed % 60 })}
       </p>
 
       <div className="progress-bar-wrapper">
@@ -53,7 +57,7 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
           aria-valuenow={progress.percent}
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-label="Conversion progress"
+          aria-label={t('progress.bar_label')}
         />
       </div>
 
@@ -62,9 +66,8 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
           type="button"
           className="secondary-btn"
           onClick={onCancel}
-          aria-label="Cancel current document conversion"
         >
-          Cancel conversion
+          {t('progress.cancel_conversion')}
         </button>
       </div>
     </section>

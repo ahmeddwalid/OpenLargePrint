@@ -67,7 +67,7 @@ export const RecentDocuments: React.FC<RecentDocumentsProps> = ({
         }}
       >
         <span>{isOpen ? '▾' : '▸'}</span>
-        <span>Recent conversions ({items.length})</span>
+        <span>{t('recent.title_count', { count: items.length })}</span>
       </button>
 
       {isOpen && (
@@ -122,9 +122,9 @@ export const RecentDocuments: React.FC<RecentDocumentsProps> = ({
                       className="secondary-btn"
                       onClick={() => onOpenInReader(item.documentIR!, item.outputPath)}
                       style={{ minHeight: '48px', padding: '8px 14px' }}
-                      aria-label={`Open ${item.sourceName} in Large Print Reader`}
+                      aria-label={t('recent.open_reader_label', { name: item.sourceName })}
                     >
-                      Reader
+                      {t('recent.open_reader')}
                     </button>
                   )}
                   <button
@@ -132,7 +132,7 @@ export const RecentDocuments: React.FC<RecentDocumentsProps> = ({
                     className="secondary-btn"
                     onClick={() => handleOpenFile(item.outputPath)}
                     style={{ minHeight: '48px', padding: '8px 14px' }}
-                    aria-label={`Open output file ${item.outputPath}`}
+                    aria-label={t('recent.open_file_label', { path: item.outputPath })}
                   >
                     {t('file.open_file')}
                   </button>
@@ -141,7 +141,7 @@ export const RecentDocuments: React.FC<RecentDocumentsProps> = ({
                     className="secondary-btn"
                     onClick={() => sidecar.revealInFolder(item.outputPath)}
                     style={{ minHeight: '48px', padding: '8px 14px' }}
-                    aria-label={`Show output file in folder: ${item.outputPath}`}
+                    aria-label={t('recent.show_in_folder_label', { path: item.outputPath })}
                   >
                     {t('file.show_in_folder')}
                   </button>
@@ -166,7 +166,7 @@ export const RecentDocuments: React.FC<RecentDocumentsProps> = ({
                 padding: '8px',
               }}
             >
-              Clear recent history
+              {t('recent.clear')}
             </button>
           </div>
         </div>

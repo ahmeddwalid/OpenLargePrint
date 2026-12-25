@@ -60,7 +60,7 @@ class DocxImporter(BaseImporter):
         document_warnings: List[str] = []
 
         if progress_callback:
-            progress_callback(1, 1, "extracting", f"Importing Word document — {path.name}")
+            progress_callback(1, 1, "reading_document", f"Importing Word document: {path.name}")
 
         # Always start with page 1 marker
         blocks.append(

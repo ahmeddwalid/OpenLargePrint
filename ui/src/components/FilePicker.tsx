@@ -192,7 +192,7 @@ export const FilePicker: React.FC<FilePickerProps> = ({
         accept=".pdf,.docx,.doc,.pptx,.ppt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation"
         onChange={handleFileChange}
         style={{ display: 'none' }}
-        aria-label="Upload document file"
+        aria-label={t('file.input_label')}
       />
 
       {!selectedFile ? (
@@ -242,9 +242,9 @@ export const FilePicker: React.FC<FilePickerProps> = ({
             type="button"
             className="secondary-btn"
             onClick={onClear}
-            aria-label={`Remove selected file ${selectedFile.name}`}
+            aria-label={t('file.change_label', { name: selectedFile.name })}
           >
-            Change document
+            {t('file.change')}
           </button>
         </div>
       )}

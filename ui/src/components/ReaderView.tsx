@@ -361,7 +361,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       {/* Export Success File Access Banner */}
       {exportedFilePath && (
         <aside
-          aria-label="Exported file destination"
+          aria-label={t('reader.saved_file_label')}
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -426,14 +426,14 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       {/* Reader Controls Toolbar OUT-002 */}
       <nav
         className="reader-toolbar"
-        aria-label="Reader adjustment controls"
+        aria-label={t('reader.toolbar_label')}
         style={{ flexWrap: 'wrap', gap: '12px' }}
       >
         <button
           type="button"
           className="secondary-btn"
           onClick={onBack}
-          aria-label="Back to document options"
+          aria-label={t('reader.back_label')}
           style={{ minHeight: '48px' }}
         >
           {t('reader.back')}
@@ -734,7 +734,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               <option value="all">{t('reader.all_pages', { count: String(pages.length) })}</option>
               {pages.map((p) => (
                 <option key={p} value={p}>
-                  Page {p}
+                  {t('reader.page_option', { page: p })}
                 </option>
               ))}
             </select>
@@ -751,7 +751,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               lineSpacing: lineHeight,
             });
           }}
-          aria-label="Export this view"
           style={{ minHeight: '48px' }}
         >
           {selectedPageFilter === 'all'
@@ -847,7 +846,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 type="button"
                 className="secondary-btn"
                 onClick={() => setShowOutline(false)}
-                aria-label="Close contents"
+                aria-label={t('reader.close_contents')}
                 style={{ minHeight: '36px', padding: '2px 8px', fontSize: '0.8125rem' }}
               >
                 ✕
@@ -1049,7 +1048,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 >
                   <img
                     src={src}
-                    alt={block.image_asset?.alt_text || `Figure from page ${block.source_page}`}
+                    alt={block.image_asset?.alt_text || t('reader.figure_alt', { page: block.source_page ?? '' })}
                     style={{
                       maxWidth: '100%',
                       height: 'auto',

@@ -94,7 +94,6 @@ export interface ProgressInfo {
   currentPage: number;
   totalPages: number;
   stage: string;
-  humanMessage: string;
   percent: number;
 }
 

@@ -50,7 +50,7 @@ describe('axe finds no accessibility violations', () => {
     ['progress', (
       <ProgressScreen
         fileName="contract.pdf" onCancel={vi.fn()}
-        progress={{ currentPage: 3, totalPages: 10, stage: 'ocr', humanMessage: 'Reading page 3 of 10', percent: 30 }}
+        progress={{ currentPage: 3, totalPages: 10, stage: 'ocr', percent: 30 }}
       />
     )],
     ['review', (

@@ -84,7 +84,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
     setIsRetrying(true);
     try {
       const result = await onRetry(currentItem);
-      setRetryResult(result || 'Recognition could not be repeated. Your current correction is unchanged.');
+      setRetryResult(result || t('review.retry_failed'));
     } catch {
       setRetryResult('Recognition could not be repeated. Your current correction is unchanged.');
     } finally {
@@ -111,7 +111,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
         }}
       >
         <h2 id="review-title" style={{ fontSize: '1.375rem' }}>
-          Page {currentItem.source_page}: Section {currentIndex + 1} of {reviewItems.length}
+          {t('review.section_heading', { page: currentItem.source_page, index: currentIndex + 1, total: reviewItems.length })}
         </h2>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
           <button
@@ -175,8 +175,8 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
             }}
           >
             {currentItem.original_preview ? (
-              <img src={currentItem.original_preview} alt={`Original page ${currentItem.source_page}`} style={{ width: '100%', height: 'auto' }} />
-            ) : currentItem.original_snippet || 'Page preview unavailable. Compare this text with the original document.'}
+              <img src={currentItem.original_preview} alt={t('review.original_alt', { page: currentItem.source_page })} style={{ width: '100%', height: 'auto' }} />
+            ) : currentItem.original_snippet || t('review.preview_unavailable')}
           </div>
         </div>
 

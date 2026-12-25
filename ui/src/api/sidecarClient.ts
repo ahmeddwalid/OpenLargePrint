@@ -4,6 +4,7 @@
  */
 
 import { ConversionSettings, DocumentBlock, DocumentIR, InspectResult, ProgressInfo, ReviewItem } from '../types';
+import type { EngineError } from '../i18n/engineText';
 
 /**
  * Backend DocumentIR block types (snake_case vocabulary) mapped to the UI's
@@ -29,9 +30,20 @@ const BACKEND_BLOCK_TYPE_MAP: Record<string, DocumentBlock['block_type']> = {
 export interface SidecarCallbacks {
   onProgress: (progress: ProgressInfo) => void;
   onCheckpoint?: (page: number, blocksCount: number) => void;
-  onError: (error: string) => void;
+  onError: (error: EngineError) => void;
   onSuccess: (result: { outputPath: string; documentIR: DocumentIR; reviewItems: ReviewItem[] }) => void;
   onCancelled: () => void;
+}
+
+/** An error event from the engine: its code, with its English text kept as a fallback. */
+function engineError(payload: { code?: string; message?: string } | undefined, fallback: string): EngineError {
+  return payload?.code || payload?.message ? { code: payload.code, message: payload.message } : { code: fallback };
+}
+
+/** A failure of the desktop bridge itself (the app's own messages, in English). */
+function bridgeError(err: unknown, fallback: string): EngineError {
+  const message = typeof err === 'string' ? err : (err as { message?: string } | null)?.message;
+  return message ? { message } : { code: fallback };
 }
 
 function getTauri() {
@@ -216,7 +228,6 @@ export class SidecarClient {
             currentPage: payload.current_page || 0,
             totalPages: payload.total_pages || 1,
             stage: payload.stage || 'converting',
-            humanMessage: payload.message || `Processing page ${payload.current_page}`,
             percent: payload.percent || 0,
             elapsedSeconds: payload.elapsed_seconds || 0,
           });
@@ -287,7 +298,7 @@ export class SidecarClient {
               warnings: p.warnings || p.document_ir.warnings || [],
             };
           } else {
-            callbacks.onError('The engine did not return the converted document. Please convert it again.');
+            callbacks.onError({ code: 'CONVERSION_FAILED' });
             return;
           }
 
@@ -311,7 +322,7 @@ export class SidecarClient {
 
         unlistenError = await listen('sidecar-error', (event: any) => {
           cleanup();
-          callbacks.onError(event.payload.message || 'Conversion failed.');
+          callbacks.onError(engineError(event.payload, 'CONVERSION_FAILED'));
         });
 
         unlistenCancelled = await listen('sidecar-cancelled', () => {
@@ -323,13 +334,12 @@ export class SidecarClient {
         return;
       } catch (err: any) {
         console.error('Tauri conversion invoke failed:', err);
-        const errStr = typeof err === 'string' ? err : err?.message || 'Conversion failed.';
-        callbacks.onError(errStr);
+        callbacks.onError(bridgeError(err, 'CONVERSION_FAILED'));
         return;
       }
     }
 
-    callbacks.onError('Document conversion requires the OpenLargePrint desktop app.');
+    callbacks.onError({ code: 'DESKTOP_ONLY' });
   }
 
   /**
@@ -343,7 +353,7 @@ export class SidecarClient {
     filePath: string,
     settings: ConversionSettings,
     callbacks: {
-      onError: (error: string) => void;
+      onError: (error: EngineError) => void;
       onSuccess: (result: { outputPath: string }) => void;
     }
   ): Promise<boolean> {
@@ -369,14 +379,14 @@ export class SidecarClient {
       unlistenError = await listen('sidecar-error', (event: any) => {
         cleanup();
         // No cached document in the engine: let the caller do a full conversion instead.
-        callbacks.onError(event.payload.message || 'Export failed.');
+        callbacks.onError(engineError(event.payload, 'EXPORT_FAILED'));
       });
 
       await invoke('export_from_ir', { filePath, settings });
       return true;
     } catch (err: any) {
       cleanup();
-      callbacks.onError(typeof err === 'string' ? err : err?.message || 'Export failed.');
+      callbacks.onError(bridgeError(err, 'EXPORT_FAILED'));
       return true;
     }
   }
