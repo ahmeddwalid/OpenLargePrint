@@ -397,7 +397,7 @@ CASE_EXPECTATIONS: Dict[str, Dict[str, object]] = {
     "born_digital_english": {"page_count": 1, "keywords": ["mutual assent", "consideration"]},
     "two_column_law": {"page_count": 1, "keywords": ["plaintiff", "jurisdiction"]},
     "legal_footnotes": {"page_count": 1, "keywords": ["promissory estoppel"]},
-    "mixed_bidi": {"page_count": 1},
+    "mixed_bidi": {"page_count": 1, "max_cer": 0.1},
     "images_captions": {"page_count": 1, "keywords": ["Patent Exhibit A"], "has_images": True},
     "mixed_digital_scan": {"page_count": 2, "keywords": ["Digital cover page"], "max_cer": 0.1},
     "page_numbering": {"page_count": 2, "keywords": ["Preface"]},
