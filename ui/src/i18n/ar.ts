@@ -184,7 +184,7 @@ const ar: Record<string, string> = {
   'settings.version': 'OpenLargePrint {version}',
   'reader.in_picture': 'في الصورة:',
   'reader.page_marker': 'الصفحة الأصلية {page}',
-  'reader.page_marker_printed': 'الصفحة الأصلية {page} (المطبوعة {printed})',
+  'reader.page_marker_printed': 'الصفحة الأصلية {page} (رقمها المطبوع {printed})',
   'reader.font_serif': 'Georgia (بخطوط مذيّلة)',
   'reader.width_label': 'العرض',
   'reader.width_aria': 'عرض سطر القراءة',
