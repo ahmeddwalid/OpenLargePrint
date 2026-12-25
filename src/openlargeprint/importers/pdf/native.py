@@ -97,6 +97,21 @@ def _render(page: pdfium.PdfPage, scale: float, frame: PageFrame) -> Image.Image
         bitmap.close()
 
 
+_PAGE_NUMBER_RE = re.compile(r"^[-–—\s]*(?:page\s+)?(?:\d{1,4}|[ivxlcdm]{1,7})[-–—\s]*$", re.I)
+_MARGIN_BAND = 0.1
+
+
+def _is_margin_page_number(block: Block, meta: PageMetadata) -> bool:
+    """A bare number or roman numeral alone in the top or bottom margin."""
+    box = block.source_bounding_box
+    if block.type != BlockType.PARAGRAPH or not block.text or box is None or not meta.height:
+        return False
+    if not _PAGE_NUMBER_RE.match(block.text.strip()):
+        return False
+    band = meta.height * _MARGIN_BAND
+    return box.y1 <= band or box.y0 >= meta.height - band  # IR boxes have y growing upwards
+
+
 class NativePdfImporter(BaseImporter):
     """Imports PDF documents into DocumentIR (DOC-001, PDF-001..007)."""
 
@@ -641,8 +656,10 @@ class NativePdfImporter(BaseImporter):
 
         Text that repeats on several pages (book title, chapter name, page
         numbers) is page furniture: it is kept in the page's metadata and shown
-        with the page marker instead of interrupting the reading flow. Footer
-        text that appears only once is real content and stays as a note.
+        with the page marker instead of interrupting the reading flow. Text that
+        appears only once is real content: at the top of a page it is usually a
+        title (the layout model calls a lone first line a header), so it is read
+        as ordinary text; at the foot of a page it stays as a note.
         """
         meta_by_page = {p.page_number: p for p in pages}
 
@@ -661,6 +678,8 @@ class NativePdfImporter(BaseImporter):
         kept: List[Block] = []
         for block in blocks:
             meta = meta_by_page.get(block.source_page)
+            if block.role is None and meta is not None and _is_margin_page_number(block, meta):
+                block.role = "page_number"  # the layout model missed it, or none is installed
             if block.role == "page_number" and block.text:
                 if meta is not None:
                     meta.details.setdefault("printed_page", block.text)
@@ -675,6 +694,10 @@ class NativePdfImporter(BaseImporter):
                     if meta is not None:
                         meta.details.setdefault("running_text", []).append(block.text)
                     continue
-                block.role = "page_note"
+                box = block.source_bounding_box
+                if meta is not None and box is not None and box.y0 > meta.height / 2:
+                    block.type, block.role = BlockType.PARAGRAPH, None
+                else:
+                    block.role = "page_note"
             kept.append(block)
         return kept
