@@ -36,9 +36,9 @@ def _send(runner: SidecarRunner, command: dict) -> list[dict]:
     return [json.loads(line) for line in runner.out_stream.getvalue().splitlines() if line.strip()]
 
 
-def _convert(runner: SidecarRunner, source: Path, output: Path) -> list[dict]:
+def _convert(runner: SidecarRunner, source: Path, output: Path, job: str = JOB) -> list[dict]:
     return _send(runner, {
-        "id": JOB,
+        "id": job,
         "command": "convert",
         "file_path": str(source),
         "output_path": str(output),
@@ -128,3 +128,17 @@ def test_retried_page_replaces_that_page_in_the_kept_document(tmp_path: Path):
     assert any(b.source_page == 1 and b.text for b in kept.blocks)
     items = events[0]["flagged_pages"]
     assert [(i["page_number"], i["block_id"]) for i in items] == [(1, "x1"), (2, "p2_r1")]
+
+
+def test_the_engine_keeps_only_the_last_two_books(tmp_path: Path):
+    source = _two_page_pdf(tmp_path / "book.pdf")
+    runner = SidecarRunner(in_stream=io.StringIO(), out_stream=io.StringIO())
+    jobs = [f"job-{n}" for n in range(3)]
+    for n, job in enumerate(jobs):
+        assert _convert(runner, source, tmp_path / f"book-{n}.pdf", job)[-1]["type"] == "success"
+
+    assert sorted(runner._ir_stores) == jobs[1:]
+    assert sorted(runner._job_inputs) == jobs[1:]
+    assert sorted(runner._review_stores) == jobs[1:]
+    assert _send(runner, {"command": "retry_page", "job_id": jobs[0], "page_number": 1})[0]["type"] == "error"
+    assert _send(runner, {"command": "retry_page", "job_id": jobs[1], "page_number": 1})[0]["type"] == "review_data"
