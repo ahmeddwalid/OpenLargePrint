@@ -93,3 +93,25 @@ def ocr_words(result: EnginePageResult, scale: float, offset: Tuple[float, float
             ))
     return words
 
+
+def recognised_quarter(result: EnginePageResult) -> int:
+    """Clockwise quarter turns that make recognised Latin lines run left to right.
+
+    The scan counterpart of ``textlayer.reading_quarter``: each step from one
+    recognised word to the next votes for the way its line runs. Arabic lines
+    carry no word boxes and do not vote; a page needs a clear majority to turn.
+    """
+    votes = [0, 0, 0, 0]
+    for line in result.lines:
+        centres = [(sum(p[0] for p in w.polygon) / 4, sum(p[1] for p in w.polygon) / 4)
+                   for w in line.words if len(w.polygon) == 4]
+        for (ax, ay), (bx, by) in zip(centres, centres[1:]):
+            dx, dy = bx - ax, by - ay
+            if abs(dx) >= abs(dy):
+                votes[0 if dx > 0 else 2] += 1
+            else:
+                votes[3 if dy > 0 else 1] += 1
+    best = max(range(4), key=lambda q: votes[q])
+    if best and votes[best] >= 3 and votes[best] > 0.6 * sum(votes):
+        return best
+    return 0

@@ -44,14 +44,14 @@ from openlargeprint.ir.models import (
 )
 from openlargeprint.layout.detector import get_layout_detector
 from openlargeprint.layout.regions import LayoutRegion, RegionKind, TEXT_KINDS, coverage
-from openlargeprint.ocr.base import CancellationToken, DocumentOcrEngine
+from openlargeprint.ocr.base import CancellationToken, DocumentOcrEngine, EnginePageResult
 from openlargeprint.ocr.router import OcrRouter, RoutingMode
 from openlargeprint.security.isolation import JobWorkspace, log_safe_info
 from openlargeprint.security.validator import bounded_pdf_scale
 from .assemble import GEOMETRIC_LABELS, PageAssembler, assign_heading_levels, insert_blanks
 from .classifier import classify_pdf_page
 from .rules import find_rules
-from .scanned import ocr_words
+from .scanned import ocr_words, recognised_quarter
 from .tables import build_table, ruled_table_regions
 from .textlayer import PageFrame, Word, extract_native_text, reading_quarter
 
@@ -87,6 +87,14 @@ def _save_image(image: Image.Image, path_stem: Path, alt: str) -> ImageAsset:
 def _language_hint(file_path: Path, sample: str) -> str:
     text = f"{file_path.stem} {sample}"
     return "ar" if sum(1 for c in text if "؀" <= c <= "ۿ") >= 3 or "arabic" in file_path.name.lower() else "en"
+
+
+def _render(page: pdfium.PdfPage, scale: float, frame: PageFrame) -> Image.Image:
+    bitmap = page.render(scale=scale, rotation=frame.degrees)
+    try:
+        return bitmap.to_pil().convert("RGB")
+    finally:
+        bitmap.close()
 
 
 class NativePdfImporter(BaseImporter):
@@ -234,11 +242,20 @@ class NativePdfImporter(BaseImporter):
                    else f"Reading page {page_num} of {page_count}")
 
         hi_scale = bounded_pdf_scale(width, height, self.ocr_dpi if recognise else LAYOUT_DPI)
-        bitmap = page.render(scale=hi_scale, rotation=frame.degrees)
-        try:
-            image = bitmap.to_pil().convert("RGB")
-        finally:
-            bitmap.close()
+        image = _render(page, hi_scale, frame)
+        page_confidence = 1.0
+        if recognise:
+            recognised, page_confidence = self._recognise(image, hi_scale, page_num, language, cancel_check)
+            # A scan has no text layer to vote on, so the recognised words decide
+            # whether the page reads sideways; it is turned and read again.
+            turn = recognised_quarter(recognised)
+            if turn:
+                frame = PageFrame(page, frame.quarter + turn)
+                meta.details["reading_rotation"] = frame.degrees
+                meta.width, meta.height = width, height = frame.width, frame.height
+                hi_scale = bounded_pdf_scale(width, height, self.ocr_dpi)
+                image = _render(page, hi_scale, frame)
+                recognised, page_confidence = self._recognise(image, hi_scale, page_num, language, cancel_check)
         layout_image = image
         if recognise and hi_scale > LAYOUT_DPI / 72.0 * 1.2:
             layout_image = image.resize((int(width * LAYOUT_DPI / 72.0), int(height * LAYOUT_DPI / 72.0)), Image.BILINEAR)
@@ -253,7 +270,6 @@ class NativePdfImporter(BaseImporter):
         meta.details["layout"] = page_layout.source
 
         method = ExtractionMethod.NATIVE
-        page_confidence = 1.0
         if use_native:
             words: List[Word] = list(native.words)
             words.extend(self._recognise_empty_regions(page, frame, regions, words, meta, language, cancel_check))
@@ -261,7 +277,7 @@ class NativePdfImporter(BaseImporter):
                 meta.classification = PageClassification.MIXED
         elif recognise:
             method = ExtractionMethod.OCR_MAXIMUM if self.routing_mode == RoutingMode.MAXIMUM_ACCURACY else ExtractionMethod.OCR_FAST
-            words, page_confidence = self._recognise(image, hi_scale, page_num, language, cancel_check)
+            words = ocr_words(recognised, hi_scale)
         else:
             words = []
 
@@ -362,7 +378,7 @@ class NativePdfImporter(BaseImporter):
 
     # ------------------------------------------------------------------
     def _recognise(self, image: Image.Image, scale: float, page_num: int, language: str,
-                   cancel_check: Optional[CancelCheck]) -> Tuple[List[Word], float]:
+                   cancel_check: Optional[CancelCheck]) -> Tuple[EnginePageResult, float]:
         """Recognise a page; when one script reads poorly, try the other and keep the better.
 
         The first guess (file name, earlier pages) is only a guess: an Arabic file
@@ -399,7 +415,7 @@ class NativePdfImporter(BaseImporter):
                 raise
             except Exception as exc:
                 log_safe_info(f"Second recognition pass skipped on page {page_num} ({type(exc).__name__})")
-        return ocr_words(result, scale), mean
+        return result, mean
 
     def _recognise_empty_regions(self, page, frame: PageFrame, regions: List[LayoutRegion], words: List[Word],
                                  meta: PageMetadata, language: str, cancel_check) -> List[Word]:

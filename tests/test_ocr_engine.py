@@ -127,3 +127,21 @@ def test_arabic_line_words_start_at_the_right_edge():
     words = ocr_words(EnginePageResult(lines=[line]), scale=1.0)
     assert [w.text for w in sorted(words, key=lambda w: -w.x0)] == ["عقد", "بيع", "ابتدائي"]
 
+
+def test_sideways_scans_are_turned_upright():
+    from openlargeprint.importers.pdf.scanned import recognised_quarter
+    from openlargeprint.ocr.base import EnginePageResult, OcrDetectedLine, OcrWord
+
+    def line(step_x, step_y):
+        words = [OcrWord(text=f"w{i}", confidence=0.9,
+                         polygon=[(i * step_x, i * step_y), (i * step_x + 20, i * step_y),
+                                  (i * step_x + 20, i * step_y + 20), (i * step_x, i * step_y + 20)])
+                 for i in range(4)]
+        return EnginePageResult(lines=[OcrDetectedLine(text="w0 w1 w2 w3", polygon=words[0].polygon,
+                                                       confidence=0.9, words=words)])
+
+    assert recognised_quarter(line(40, 0)) == 0   # upright
+    assert recognised_quarter(line(0, 40)) == 3   # text runs down the page
+    assert recognised_quarter(line(0, -40)) == 1  # text runs up the page
+    assert recognised_quarter(line(-40, 0)) == 2  # upside down
+    assert recognised_quarter(EnginePageResult(lines=[])) == 0
