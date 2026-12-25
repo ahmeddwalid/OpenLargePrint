@@ -31,6 +31,10 @@ Check a download with `SHA256SUMS.txt`:
 `sha256sum -c SHA256SUMS.txt --ignore-missing` (Linux) or
 `Get-FileHash OpenLargePrint-Setup-x64.exe` (Windows PowerShell).
 
+To check that a file was built from this repository by its release workflow,
+not only that it downloaded intact, use the GitHub CLI:
+`gh attestation verify OpenLargePrint-Setup-x64.exe --repo ahmeddwalid/OpenLargePrint`.
+
 Converting documents never uses the internet. Everything happens on your computer.
 """
 
