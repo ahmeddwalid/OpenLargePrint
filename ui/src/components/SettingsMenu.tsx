@@ -2,19 +2,23 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AppTheme } from '../types';
 import { Locale, useI18n } from '../i18n/i18n';
 import { CURRENT_VERSION, checkForUpdates, isAutoUpdateEnabled, setAutoUpdateEnabled } from '../api/update-checker';
+import { keepsHistory, setKeepsHistory } from '../api/history';
 
 interface SettingsMenuProps {
   theme: AppTheme;
   onThemeChange: (theme: AppTheme) => void;
+  /** Called when the person turns off remembering books, after they are forgotten. */
+  onHistoryForgotten?: () => void;
 }
 
 const THEMES: AppTheme[] = ['sepia', 'light', 'dark', 'auto'];
 
 /** Appearance, language and updates: set once, so they live behind one button in the header. */
-export const SettingsMenu: React.FC<SettingsMenuProps> = ({ theme, onThemeChange }) => {
+export const SettingsMenu: React.FC<SettingsMenuProps> = ({ theme, onThemeChange, onHistoryForgotten }) => {
   const { t, locale, setLocale } = useI18n();
   const [open, setOpen] = useState(false);
   const [autoUpdate, setAutoUpdate] = useState<boolean>(() => isAutoUpdateEnabled());
+  const [keepHistory, setKeepHistory] = useState<boolean>(() => keepsHistory());
   const [status, setStatus] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -115,6 +119,24 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ theme, onThemeChange
               {status && <span className="field-help" aria-live="polite">{status}</span>}
             </div>
             <span className="field-help">{t('settings.version', { version: CURRENT_VERSION })}</span>
+          </div>
+          <div className="field">
+            <span className="field-label">{t('settings.privacy')}</span>
+            <label className="check-row" htmlFor="keep-history">
+              <input
+                id="keep-history"
+                type="checkbox"
+                checked={keepHistory}
+                aria-describedby="keep-history-help"
+                onChange={(e) => {
+                  setKeepHistory(e.target.checked);
+                  setKeepsHistory(e.target.checked);
+                  if (!e.target.checked) onHistoryForgotten?.();
+                }}
+              />
+              <span className="check-title">{t('settings.keep_history')}</span>
+            </label>
+            <span id="keep-history-help" className="field-help">{t('settings.keep_history_help')}</span>
           </div>
         </div>
       )}
