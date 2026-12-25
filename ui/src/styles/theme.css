@@ -795,6 +795,13 @@ mark.reader-search-highlight-active {
   text-align: right;
 }
 
+/* Each Reader block keeps its own direction and the reader's chosen font,
+   whatever the interface language (LANG-001). */
+.reader-body [dir] {
+  text-align: start;
+  font-family: inherit;
+}
+
 /* Reading Ruler Guide for Low-Vision Focus (A11Y-001, A11Y-003) */
 .reading-ruler {
   position: fixed;
