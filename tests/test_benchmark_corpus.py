@@ -145,12 +145,13 @@ def test_wrong_recognised_text_fails_the_gate():
         return EvaluationMetrics(cer=cer, wer=cer, reading_order_score=1.0, table_score=1.0, image_retention=1.0,
                                  page_anchor_fidelity=1.0, speed_sec_per_page=1.0, peak_ram_mb=1.0)
 
-    def check(case, cer):
-        return _check_expectations(case, page_count=1, hyp_text="", metrics=metrics(cer), was_rejected=False)
+    def check(case, cer, read=""):
+        return _check_expectations(case, page_count=1, hyp_text=read, metrics=metrics(cer), was_rejected=False)
 
     assert check("skewed_page", 0.0) == []
-    assert check("skewed_page", 1.0) == ["character error rate 1.000 is above the limit 0.10"]
-    assert check("arabic_scan", 0.887) == ["character error rate 0.887 is above the limit 0.20"]
+    assert check("skewed_page", 1.0) == ["character error rate 1.000 is above the limit 0.10; read: ''"]
+    # The failure says what was read, so a CI log is enough to see what went wrong.
+    assert check("arabic_scan", 0.887, "عقد\nبيع") == ["character error rate 0.887 is above the limit 0.20; read: 'عقد بيع'"]
     assert check("scanned_english", None) == ["no reference transcript, so the recognised text could not be checked"]
     assert check("born_digital_english", 1.0) != []  # native text keeps its keyword check
 

@@ -259,7 +259,10 @@ def _check_expectations(
             if metrics.cer is None:
                 mismatches.append("no reference transcript, so the recognised text could not be checked")
             elif metrics.cer > ceiling:
-                mismatches.append(f"character error rate {metrics.cer:.3f} is above the limit {ceiling:.2f}")
+                read = " ".join(hyp_text.split())
+                read = read if len(read) <= 160 else read[:157] + "..."
+                mismatches.append(f"character error rate {metrics.cer:.3f} is above the limit {ceiling:.2f}; "
+                                  f"read: {read!r}")
         if expected.get("has_table") and metrics.table_score <= 0.0:
             mismatches.append("a table was expected but no table structure was detected")
         if expected.get("has_images") and metrics.image_retention <= 0.0:
