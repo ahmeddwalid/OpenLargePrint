@@ -122,6 +122,26 @@ class RtlParagraph(Flowable):
         self._inner.drawOn(self.canv, 0, 0)
 
 
+class _OutlineEntry(Flowable):
+    """A PDF bookmark at this point of the text, listed in the viewer's outline (OUT-010)."""
+
+    def __init__(self, title: str, level: int, closed: bool):
+        super().__init__()
+        self.title = title
+        self.level = level
+        self.closed = closed
+        self.keepWithNext = 1
+        self.width = self.height = 0
+
+    def wrap(self, availWidth, availHeight):
+        return 0, 0
+
+    def draw(self):
+        key = f"olp-outline-{id(self)}"
+        self.canv.bookmarkHorizontal(key, 0, 0)
+        self.canv.addOutlineEntry(self.title, key, self.level, closed=self.closed)
+
+
 class _NumberedCanvas(canvas.Canvas):
     """Two passes: page count is known only after layout (OUT-009)."""
 
@@ -191,7 +211,7 @@ class PdfExporter(BaseExporter):
         template = _Doc(
             str(output_path), pagesize=page_size, leftMargin=margin, rightMargin=margin,
             topMargin=margin, bottomMargin=bottom,
-            title=doc.metadata.title or "Large print", author="OpenLargePrint",
+            title=doc.metadata.title or "Large print", author="OpenLargePrint", displayDocTitle=True,
             subject=f"Large print, {options.body_pt:g} pt. Print at 100% (actual size).",
             creator="OpenLargePrint",
         )
@@ -223,6 +243,7 @@ class PdfExporter(BaseExporter):
     def _prepare(self, options: ExportOptions, width: float, height: float,
                  pages: Optional[Dict[int, PageMetadata]] = None) -> None:
         """Fonts, styles and frame size used while building flowables."""
+        self._open_headings: List[int] = []  # heading levels the outline is currently inside
         self._fonts = output_fonts()
         self._styles = self._make_styles(options, self._fonts)
         self._options = options
@@ -307,19 +328,32 @@ class PdfExporter(BaseExporter):
                 out.append(PageBreak())
             else:
                 out.append(CondPageBreak(b * 6))
-            out.append(HRFlowable(width="100%", thickness=0.8, color=RULE, spaceBefore=b * 0.8, spaceAfter=b * 0.25))
             label = page_label(block.page_marker, self._pages.get(block.page_marker))
+            # Original pages are listed under the heading they fall in.
+            out.append(_OutlineEntry(label, len(self._open_headings), closed=False))
+            out.append(HRFlowable(width="100%", thickness=0.8, color=RULE, spaceBefore=b * 0.8, spaceAfter=b * 0.25))
             out.append(Paragraph(markup(label, self._fonts), self._styles["marker"]))
             return out
 
         if block.type in (BlockType.TITLE, BlockType.HEADING):
             level = 1 if block.type == BlockType.TITLE else max(1, min(3, block.level or 2))
             style = self._style(f"h{level}", rtl)
+            title = " ".join((block.text or "").split())
+            entry = None
+            if title:
+                # A heading closes the open headings of its own level or deeper and
+                # nests in the rest, so a skipped level never skips an outline level.
+                while self._open_headings and self._open_headings[-1] >= level:
+                    self._open_headings.pop()
+                entry = _OutlineEntry(title, len(self._open_headings), closed=True)
+                self._open_headings.append(level)
             if following is not None and following.type in (BlockType.TABLE, BlockType.IMAGE):
                 # Chaining a heading to a whole table or picture can push both to the
                 # next sheet and leave a near-empty page; reserve room instead.
                 out.append(CondPageBreak(style.leading * 2 + b * 8))
                 style = ParagraphStyle(f"{style.name}Free", parent=style, keepWithNext=0)
+            if entry:
+                out.append(entry)
             out.append(self._paragraph(self._text(block.text or "", rtl), style))
             return out
 
