@@ -10,7 +10,6 @@ from openlargeprint.ocr import (
     PaddleRapidOcrEngine,
     RoutingMode,
 )
-from openlargeprint.ocr.paddle_engine import arabic_visual_to_logical
 
 
 def _text_image(text: str, size=(900, 120)) -> Image.Image:
@@ -94,8 +93,37 @@ def test_cancelled_token_skips_recognition():
     assert result.lines == []
 
 
-def test_arabic_visual_order_becomes_reading_order():
-    # Recognisers read left to right; Arabic is stored right to left.
-    assert arabic_visual_to_logical("مالس") == "سلام"
-    # Numbers and Latin words inside Arabic keep their own direction.
-    assert arabic_visual_to_logical("2024 ماع") == "عام 2024"
+def test_arabic_recognition_has_its_reading_order_dependency():
+    # RapidOCR reorders every Arabic line with python-bidi and raises without it,
+    # which used to leave Arabic scans empty.
+    from rapidocr.utils.utils import reorder_bidi_for_display
+
+    assert reorder_bidi_for_display(("مالس", "2024 ماع")) == ("سلام", "عام 2024")
+
+
+def test_arabic_lines_are_not_reversed_twice(monkeypatch):
+    class Result:
+        boxes = (((10, 10), (200, 10), (200, 40), (10, 40)),)
+        txts = ("عقد بيع ابتدائي",)  # RapidOCR returns Arabic in reading order
+        scores = (0.97,)
+        word_results = ((("يئادتبا", 0.9, [[10, 10], [80, 10], [80, 40], [10, 40]]),),)
+
+    engine = PaddleRapidOcrEngine(language="ar")
+    monkeypatch.setattr(engine, "_get_engine", lambda: lambda *a, **k: Result())
+    try:
+        result = engine._analyze_page(Image.new("RGB", (220, 60), "white"), page_num=1)
+    finally:
+        engine.close()
+    assert [line.text for line in result.lines] == ["عقد بيع ابتدائي"]
+    assert result.lines[0].words == []
+
+
+def test_arabic_line_words_start_at_the_right_edge():
+    from openlargeprint.importers.pdf.scanned import ocr_words
+    from openlargeprint.ocr.base import EnginePageResult, OcrDetectedLine
+
+    line = OcrDetectedLine(text="عقد بيع ابتدائي", polygon=[(0, 0), (300, 0), (300, 30), (0, 30)],
+                           confidence=0.95, words=[])
+    words = ocr_words(EnginePageResult(lines=[line]), scale=1.0)
+    assert [w.text for w in sorted(words, key=lambda w: -w.x0)] == ["عقد", "بيع", "ابتدائي"]
+

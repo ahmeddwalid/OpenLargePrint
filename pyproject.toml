@@ -19,6 +19,9 @@ dependencies = [
     "onnxruntime>=1.18.0",
     "reportlab>=4.0.0",
     "arabic-reshaper>=3.0.1",
+    # RapidOCR puts recognised Arabic into reading order with it; without it every
+    # Arabic page fails to recognise.
+    "python-bidi>=0.6",
     "python-pptx>=1.0.0",
 ]
 

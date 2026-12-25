@@ -9,7 +9,9 @@ from __future__ import annotations
 
 from typing import List, Sequence, Tuple
 
+from openlargeprint.ir.models import TextDirection
 from openlargeprint.ocr.base import EnginePageResult, OcrDetectedLine
+from openlargeprint.text.direction import detect_text_direction
 from .glyphs import clean_recognized_text
 from .textlayer import Word
 
@@ -55,14 +57,18 @@ def _line_words(line: OcrDetectedLine, text: str) -> List[Tuple[str, Tuple[float
                 result.append((current_text, current_boxes, current_conf))
             return [(t, (min(b[0] for b in bs), min(b[1] for b in bs), max(b[2] for b in bs), max(b[3] for b in bs)),
                      min(cs)) for t, bs, cs in result]
-    # No usable token boxes: share the line width out by character count.
+    # No usable token boxes: share the line width out by character count,
+    # starting from the right edge when the line reads right to left.
     total = sum(len(p) for p in parts) + len(parts) - 1
     width = max(1.0, lx1 - lx0)
+    rtl = detect_text_direction(text) == TextDirection.RTL
     out = []
     cursor = 0
     for part in parts:
         a = lx0 + width * cursor / total
         b = lx0 + width * (cursor + len(part)) / total
+        if rtl:
+            a, b = lx0 + lx1 - b, lx0 + lx1 - a
         out.append((part, (a, ly0, b, ly1), line.confidence))
         cursor += len(part) + 1
     return out
@@ -86,3 +92,4 @@ def ocr_words(result: EnginePageResult, scale: float, offset: Tuple[float, float
                 y1=oy + ly1 / scale, size=size, confidence=line.confidence,
             ))
     return words
+
