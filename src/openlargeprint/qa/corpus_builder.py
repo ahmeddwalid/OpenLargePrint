@@ -287,7 +287,9 @@ class BenchmarkCorpusBuilder:
         gt_text = "Affidavit of Execution"
         img = Image.new("RGB", (700, 900), color=(255, 255, 255))
         draw = ImageDraw.Draw(img)
-        draw.text((100, 100), gt_text, fill=(0, 0, 0))
+        # Real body-text size: the tiny default bitmap font at this page width
+        # cannot be read even upright, which tested low resolution, not skew.
+        draw.text((100, 100), gt_text, font=ImageFont.load_default(size=28), fill=(0, 0, 0))
         # Rotate image slightly to simulate skew
         skewed = img.rotate(3.5, resample=Image.BICUBIC, fillcolor=(255, 255, 255))
         out_path = self._save_image_as_pdf(skewed, out_path)

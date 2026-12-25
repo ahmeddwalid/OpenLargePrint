@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+
+import pytest
 from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas
 
@@ -101,6 +103,10 @@ def test_sidecar_accepts_utf8_paths_with_windows_code_page(tmp_path: Path):
 
 def test_cli_benchmark_gate_passes_on_the_default_corpus(tmp_path: Path):
     """The benchmark must be runnable as a release gate (QA-001)."""
+    from openlargeprint.qa.benchmark import _missing_models
+
+    if _missing_models():
+        pytest.skip("The accuracy gate needs the pinned models: run scripts/fetch_models.py")
     cmd = CLI_CMD + [
         "benchmark",
         "--corpus-dir", str(tmp_path / "corpus"),
