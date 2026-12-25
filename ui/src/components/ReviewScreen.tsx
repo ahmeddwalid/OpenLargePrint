@@ -6,7 +6,7 @@ interface ReviewScreenProps {
   reviewItems: ReviewItem[];
   onAccept: (itemId: string, editedText?: string) => void;
   onAcceptAll?: (currentId?: string, currentEditedText?: string) => void;
-  onRetry: (item: ReviewItem) => Promise<string | null>;
+  onRetry: (item: ReviewItem) => Promise<void>;
   onFinish: () => void;
 }
 
@@ -21,16 +21,24 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isRetrying, setIsRetrying] = useState(false);
   const [editedText, setEditedText] = useState<string>('');
-  const [retryResult, setRetryResult] = useState<string | null>(null);
+  const [retryMessage, setRetryMessage] = useState<string | null>(null);
 
   const currentItem = reviewItems[currentIndex] || null;
 
   React.useEffect(() => {
     if (currentItem) {
       setEditedText(currentItem.converted_text);
-      setRetryResult(null);
     }
   }, [currentIndex, currentItem]);
+
+  // After a retry the page's sections are replaced: show the first of them.
+  const [retriedPage, setRetriedPage] = useState<number | null>(null);
+  React.useEffect(() => {
+    if (retriedPage === null) return;
+    const first = reviewItems.findIndex((item) => item.source_page === retriedPage);
+    if (first >= 0) setCurrentIndex(first);
+    setRetriedPage(null);
+  }, [reviewItems, retriedPage]);
 
   if (!currentItem || reviewItems.length === 0) {
     return (
@@ -52,18 +60,21 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
   }
 
   const handleNext = () => {
+    setRetryMessage(null);
     if (currentIndex < reviewItems.length - 1) {
       setCurrentIndex(currentIndex + 1);
     }
   };
 
   const handlePrev = () => {
+    setRetryMessage(null);
     if (currentIndex > 0) {
       setCurrentIndex(currentIndex - 1);
     }
   };
 
   const handleAcceptCurrent = () => {
+    setRetryMessage(null);
     onAccept(currentItem.id, editedText);
     if (currentIndex < reviewItems.length - 1) {
       setCurrentIndex(currentIndex + 1);
@@ -82,11 +93,14 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
 
   const handleRetryCurrent = async () => {
     setIsRetrying(true);
+    setRetryMessage(null);
     try {
-      const result = await onRetry(currentItem);
-      setRetryResult(result || 'Recognition could not be repeated. Your current correction is unchanged.');
-    } catch {
-      setRetryResult('Recognition could not be repeated. Your current correction is unchanged.');
+      await onRetry(currentItem);
+      setRetriedPage(currentItem.source_page);
+      setRetryMessage(t('review.retry_done'));
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      setRetryMessage(t('review.retry_failed', { reason }));
     } finally {
       setIsRetrying(false);
     }
@@ -209,13 +223,9 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
         </div>
       </div>
 
-      {retryResult && (
-        <section className="review-pane" aria-live="polite">
-          <h3>{t('review.retry_title')}</h3>
-          <p>{t('review.retry_help')}</p>
-          <p style={{ whiteSpace: 'pre-wrap' }}>{retryResult}</p>
-        </section>
-      )}
+      <p role="status" className="field-help">
+        {retryMessage}
+      </p>
 
       <div className="review-actions" style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
         <button

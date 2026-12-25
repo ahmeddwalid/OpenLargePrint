@@ -140,7 +140,12 @@ impl AppSession {
                             let _ = app_clone.emit("sidecar-success", event);
                         }
                         "error" => {
-                            let _ = app_clone.emit("sidecar-error", event);
+                            // A failed review or retry request answers the command waiting for it.
+                            if let Some(tx) = pending_review.lock().unwrap().take() {
+                                let _ = tx.send(event);
+                            } else {
+                                let _ = app_clone.emit("sidecar-error", event);
+                            }
                         }
                         "cancelled" => {
                             let _ = app_clone.emit("sidecar-cancelled", event);
@@ -150,6 +155,10 @@ impl AppSession {
                 }
             }
             eprintln!("[supervisor] Sidecar stdout EOF reached.");
+            // Dropping the senders fails any command still waiting for an answer.
+            pending_health.lock().unwrap().take();
+            pending_inspect.lock().unwrap().take();
+            pending_review.lock().unwrap().take();
             let _ = app_clone.emit(
                 "sidecar-error",
                 serde_json::json!({
@@ -866,11 +875,7 @@ async fn export_from_ir(
     settings: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     session.verify_engine(&app).await?;
-    let job_id = {
-        let active = session.active_job_id.lock().unwrap();
-        active.clone()
-    }
-    .ok_or_else(|| "No converted document is loaded. Convert it first.".to_string())?;
+    let job_id = active_job(&session)?;
 
     let input_path = Path::new(&file_path);
     if !input_path.exists() {
@@ -953,70 +958,92 @@ async fn cancel_conversion(session: State<'_, AppSession>) -> Result<serde_json:
     Ok(serde_json::json!({ "status": "cancelled" }))
 }
 
+fn active_job(session: &AppSession) -> Result<String, String> {
+    session
+        .active_job_id
+        .lock()
+        .unwrap()
+        .clone()
+        .ok_or_else(|| "No converted document is loaded. Convert it first.".to_string())
+}
+
+/// Send a review command and wait for the engine's review data, or its error.
+async fn request_review(
+    session: &AppSession,
+    command: serde_json::Value,
+    wait: Duration,
+    timeout_message: &str,
+) -> Result<serde_json::Value, String> {
+    let (tx, rx) = oneshot::channel();
+    {
+        let mut pending = session.pending_review.lock().unwrap();
+        if pending.is_some() {
+            return Err("The engine is still answering an earlier request. Try again shortly.".into());
+        }
+        *pending = Some(tx);
+    }
+    if let Err(error) = session.send_command(&command).await {
+        session.pending_review.lock().unwrap().take();
+        return Err(error);
+    }
+    let result = tokio::time::timeout(wait, rx).await;
+    session.pending_review.lock().unwrap().take();
+    match result {
+        Ok(Ok(event)) => review_answer(event),
+        Ok(Err(_)) => Err("The document conversion engine stopped unexpectedly.".into()),
+        Err(_) => Err(timeout_message.into()),
+    }
+}
+
+fn review_answer(event: serde_json::Value) -> Result<serde_json::Value, String> {
+    if event.get("type").and_then(|t| t.as_str()) == Some("error") {
+        return Err(event
+            .get("message")
+            .and_then(|m| m.as_str())
+            .unwrap_or("The engine could not complete the request.")
+            .to_string());
+    }
+    Ok(event)
+}
+
 #[tauri::command]
 async fn get_review_data(
     app: AppHandle,
     session: State<'_, AppSession>,
-    job_id: String,
 ) -> Result<serde_json::Value, String> {
     session.verify_engine(&app).await?;
-    let (tx, rx) = oneshot::channel();
-    {
-        let mut lock = session.pending_review.lock().unwrap();
-        *lock = Some(tx);
-    }
-
-    session
-        .send_command(&serde_json::json!({
-            "command": "get_review_data",
-            "job_id": job_id
-        }))
-        .await?;
-
-    match tokio::time::timeout(Duration::from_secs(5), rx).await {
-        Ok(Ok(val)) => Ok(val),
-        _ => Ok(serde_json::json!({
-            "job_id": job_id,
-            "total_flagged": 0,
-            "flagged_pages": [],
-            "summary_message": "All pages converted cleanly"
-        })),
-    }
+    let job_id = active_job(&session)?;
+    request_review(
+        &session,
+        serde_json::json!({ "command": "get_review_data", "job_id": job_id }),
+        Duration::from_secs(10),
+        "The engine did not return the pages to review. Try again.",
+    )
+    .await
 }
 
+/// Recognise one page of the loaded document again at maximum accuracy (UI-004).
 #[tauri::command]
 async fn retry_page(
     app: AppHandle,
     session: State<'_, AppSession>,
-    job_id: String,
     page_number: usize,
-    max_accuracy: bool,
 ) -> Result<serde_json::Value, String> {
     session.verify_engine(&app).await?;
-    let (tx, rx) = oneshot::channel();
-    {
-        let mut lock = session.pending_review.lock().unwrap();
-        *lock = Some(tx);
-    }
-
-    session
-        .send_command(&serde_json::json!({
+    let job_id = active_job(&session)?;
+    // A 400 dpi recognition of a dense scanned page, including starting the
+    // recogniser, can take minutes on a slow laptop.
+    request_review(
+        &session,
+        serde_json::json!({
             "command": "retry_page",
             "job_id": job_id,
             "page_number": page_number,
-            "routing_mode": if max_accuracy { "maximum_accuracy" } else { "fast" }
-        }))
-        .await?;
-
-    match tokio::time::timeout(Duration::from_secs(10), rx).await {
-        Ok(Ok(val)) => Ok(val),
-        _ => Ok(serde_json::json!({
-            "job_id": job_id,
-            "page_number": page_number,
-            "retried": true,
-            "max_accuracy": max_accuracy
-        })),
-    }
+        }),
+        Duration::from_secs(300),
+        "Recognising the page again took too long. The current text is unchanged.",
+    )
+    .await
 }
 
 fn uuid_short() -> String {
@@ -1180,6 +1207,26 @@ mod update_validation_tests {
         for hash in [None, Some(String::new()), Some("z".repeat(64))] {
             assert!(download_and_apply_update(url.into(), hash).await.is_err());
         }
+    }
+}
+
+#[cfg(test)]
+mod review_answer_tests {
+    use super::review_answer;
+
+    #[test]
+    fn engine_errors_become_command_errors() {
+        let error = serde_json::json!({
+            "type": "error",
+            "message": "The original document is unavailable. Reopen it to retry this page.",
+            "code": "FILE_NOT_FOUND"
+        });
+        assert_eq!(
+            review_answer(error).unwrap_err(),
+            "The original document is unavailable. Reopen it to retry this page."
+        );
+        let review = serde_json::json!({"type": "review_data", "total_flagged": 0});
+        assert_eq!(review_answer(review.clone()).unwrap(), review);
     }
 }
 

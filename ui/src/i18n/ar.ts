@@ -92,6 +92,11 @@ const ar: Record<string, string> = {
   'review.converted_title': 'النص المكبّر المحوّل',
   'review.complete_title': 'اكتملت المراجعة',
   'review.complete_desc': 'تمت مراجعة وقبول جميع الأقسام المحددة.',
+  'review.retry_done': 'أُعيد التعرف على الصفحة. النص أعلاه هو النتيجة الجديدة. قارنه بالأصل قبل القبول.',
+  'review.retry_failed': 'تعذّر التعرف على الصفحة مرة أخرى: {reason} النص أعلاه لم يتغير.',
+  'review.saving': 'جارٍ حفظ النص بعد المراجعة في الملف المحوّل.',
+  'review.saved': 'حُفظ النص بعد المراجعة في الملف المحوّل.',
+  'review.save_failed': 'تعذّر حفظ النص بعد المراجعة في الملف: {reason} يعرضه القارئ، ويمكن حفظه مرة أخرى من زر التصدير.',
 
   // Reader view
   'reader.back': 'رجوع ←',
@@ -192,8 +197,6 @@ const ar: Record<string, string> = {
   'reader.width_medium': 'متوسط',
   'reader.width_wide': 'عريض',
   'reader.width_full': 'كامل العرض',
-  'review.retry_title': 'أُعيد التعرف على الصفحة',
-  'review.retry_help': 'قارن هذه النتيجة بالأصل. انسخ أي تصحيحات إلى النص أعلاه قبل القبول.',
 };
 
 export default ar;
