@@ -26,6 +26,39 @@ MAX_CPU_THREADS = 8
 LOW_CONFIDENCE = 0.60
 
 
+#: Blank space kept above and below the letters, as a share of their height.
+INK_MARGIN = 0.06
+
+
+def trim_to_ink(crop):
+    """Cut a line crop down to its letters, plus a small margin.
+
+    The line detector grows each box by about half a line height, and the
+    recogniser scales every crop to 48 px tall. On a long line the extra white
+    space leaves the letters a few pixels high, and the Arabic model then drops
+    whole letters (CI: "الطرفين" read as "اين"). Trimming only top and bottom
+    keeps the width, so word positions measured along the line stay right.
+    """
+    import numpy as np
+
+    if crop is None or crop.ndim < 2 or crop.shape[0] < 8 or crop.shape[1] < 8:
+        return crop
+    gray = crop.mean(axis=2) if crop.ndim == 3 else crop.astype(float)
+    low, high = float(gray.min()), float(gray.max())
+    if high - low < 40:  # no clear letters to measure against
+        return crop
+    middle = (low + high) / 2
+    ink = gray < middle if float(np.median(gray)) >= middle else gray > middle  # light text on dark too
+    rows = np.flatnonzero(ink.sum(axis=1) >= max(1, crop.shape[1] // 500))
+    if rows.size == 0:
+        return crop
+    margin = max(2, round(INK_MARGIN * (rows[-1] - rows[0] + 1)))
+    top, bottom = max(0, rows[0] - margin), min(crop.shape[0], rows[-1] + margin + 1)
+    if bottom - top < 8 or bottom - top >= crop.shape[0]:
+        return crop
+    return crop[top:bottom]
+
+
 class PaddleRapidOcrEngine:
     """CPU recogniser adapter; the heavy work happens in the isolated worker."""
 
@@ -88,7 +121,12 @@ class PaddleRapidOcrEngine:
             params.update({"Rec.model_path": str(rec), "Rec.ocr_version": OCRVersion.PPOCRV6,
                            "Rec.model_type": ModelType.SMALL})
         log_safe_info(f"Initializing CPU recognizer ({threads} threads)")
-        self._engine = RapidOCR(params=params)
+
+        class InkTrimmedOCR(RapidOCR):
+            def crop_text_regions(self, img, det_boxes):
+                return [trim_to_ink(crop) for crop in super().crop_text_regions(img, det_boxes)]
+
+        self._engine = InkTrimmedOCR(params=params)
         return self._engine
 
     def analyze_page(self, image: Image.Image, *, page_num: int,
