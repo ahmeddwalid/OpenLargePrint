@@ -155,20 +155,21 @@ def sanitize_office_openxml(input_path: Path | str, output_path: Path | str) -> 
     return out_p, removed_items
 
 
+_DANGEROUS_SCHEMES = ("file:", "javascript:", "mhtml:")
+
+
 def _sanitize_rels_xml(rels_bytes: bytes) -> Tuple[bytes, List[str]]:
     """Remove external URI targets from XML relationship files (SEC-002)."""
     removed: List[str] = []
     try:
         tree = ET.fromstring(rels_bytes)
-        # Relationship namespace
-        ns = "http://schemas.openxmlformats.org/package/2006/relationships"
         changed = False
 
         for elem in list(tree):
             target_mode = elem.attrib.get("TargetMode")
             target = elem.attrib.get("Target", "")
-            # Check for suspicious external links (e.g. script executions or suspicious schemes)
-            if target_mode == "External" and (target.startswith("file:") or target.startswith("javascript:") or target.startswith("mhtml:")):
+            # Schemes are case-insensitive and Windows ignores leading spaces.
+            if target_mode == "External" and target.strip().lower().startswith(_DANGEROUS_SCHEMES):
                 elem.attrib["Target"] = "#"
                 removed.append(f"ExternalRel:{target}")
                 changed = True
@@ -185,9 +186,10 @@ def _sanitize_rels_xml(rels_bytes: bytes) -> Tuple[bytes, List[str]]:
                 return match.group(0).replace(match.group(1), "#")
 
             new_text = re.sub(
-                r'Target="((?:file|javascript|mhtml):[^"]*)"',
+                r"""Target=["']\s*((?:file|javascript|mhtml):[^"']*)["']""",
                 _neutralize,
                 text,
+                flags=re.IGNORECASE,
             )
             if removed:
                 return new_text.encode("utf-8"), removed
