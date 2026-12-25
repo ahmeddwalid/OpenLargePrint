@@ -268,6 +268,18 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     speakingIndexRef.current = -1;
   }, []);
 
+  // Read aloud needs an installed voice. The list can fill in after the page
+  // loads, and WebKitGTK on many Linux systems has none at all.
+  const [hasVoices, setHasVoices] = useState(false);
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const synth = window.speechSynthesis;
+    const update = () => setHasVoices(synth.getVoices().length > 0);
+    update();
+    synth.addEventListener('voiceschanged', update);
+    return () => synth.removeEventListener('voiceschanged', update);
+  }, []);
+
   const speakBlockAtIndex = useCallback((index: number) => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
       return;
@@ -482,7 +494,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         </button>
 
         {/* Text-to-Speech (TTS) narration controls */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+        <div style={{ display: hasVoices ? 'flex' : 'none', alignItems: 'center', gap: '6px' }}>
           <button
             type="button"
             className="secondary-btn"

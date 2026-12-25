@@ -17,7 +17,7 @@ export const DocumentTypeSelector: React.FC<DocumentTypeSelectorProps> = ({ valu
   return (
     <fieldset className="choice-group">
       <legend className="choice-legend">{t('format.step_label')}</legend>
-      <div className="choice-row" role="radiogroup" aria-label={t('format.step_label')}>
+      <div className="choice-row" role="radiogroup" aria-label={t('format.step_label')} aria-describedby="format-help">
         {FORMATS.map((id) => {
           const selected = value === id;
           return (
@@ -36,6 +36,7 @@ export const DocumentTypeSelector: React.FC<DocumentTypeSelectorProps> = ({ valu
           );
         })}
       </div>
+      <p id="format-help" className="field-help">{t('format.help')}</p>
     </fieldset>
   );
 };

@@ -57,6 +57,7 @@ const en: Record<string, string> = {
   'format.docx_detail': 'Can be edited',
   'format.html': 'Reader page',
   'format.html_detail': 'Read on screen, change size any time',
+  'format.help': 'With a screen reader, choose Word document or Reader page: their headings are marked for screen readers, and in the PDF they are not.',
 
   // Export location
 

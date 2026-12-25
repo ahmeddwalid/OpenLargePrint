@@ -61,5 +61,8 @@ describe('Accessibility Gates (A11Y-001..005, UI-001, UI-005)', () => {
 
     const radioDocx = screen.getByRole('radio', { name: /^Word document/i });
     expect(radioDocx).not.toBeChecked();
+
+    // Screen reader users are steered to the formats with marked headings.
+    expect(screen.getByRole('radiogroup')).toHaveAccessibleDescription(/screen reader, choose word document or reader page/i);
   });
 });
