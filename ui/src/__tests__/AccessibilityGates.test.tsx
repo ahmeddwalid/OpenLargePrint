@@ -9,13 +9,10 @@ describe('Accessibility Gates (A11Y-001..005, UI-001, UI-005)', () => {
   it('FilePicker provides an accessible browse button and keyboard-operable dropzone (A11Y-003, A11Y-004)', () => {
     render(<FilePicker selectedFile={null} onFileSelect={vi.fn()} onClear={vi.fn()} />);
 
-    // Must have a keyboard accessible browse button (A11Y-004: non-drag-and-drop path)
-    const browseButtons = screen.getAllByRole('button', { name: /browse files/i });
-    expect(browseButtons.length).toBeGreaterThanOrEqual(1);
-
-    // Dropzone must have an accessible role or tabindex
-    const dropzone = screen.getByRole('button', { name: /drag and drop/i });
-    expect(dropzone).toHaveAttribute('tabindex', '0');
+    // The drop area is itself a native button, so it is the keyboard path (A11Y-004).
+    const dropzone = screen.getByRole('button', { name: /drop a file here/i });
+    expect(dropzone.tagName).toBe('BUTTON');
+    expect(dropzone).toHaveTextContent(/browse files/i);
   });
 
   it('TextSizeSelector provides semantic radiogroup with labelled inputs and rem-based styles (A11Y-002, A11Y-003)', () => {

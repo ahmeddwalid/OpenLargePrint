@@ -382,6 +382,22 @@ button.secondary-btn {
   background-color: var(--bg-surface-raised);
 }
 
+button.dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  font-weight: normal;
+}
+
+/* Looks like the secondary button; it is part of the drop area's button. */
+.dropzone-browse {
+  padding: 10px 22px;
+  border: 2px solid var(--border-color);
+  border-radius: var(--radius-md);
+  font-weight: 600;
+}
+
 .dropzone-prompt {
   font-size: 1.1875rem;
   font-weight: 600;

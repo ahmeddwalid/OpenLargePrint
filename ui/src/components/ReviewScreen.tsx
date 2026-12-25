@@ -185,11 +185,9 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
           <div id="converted-preview-title" className="pane-title">
             {t('review.converted_title')}
           </div>
-          <label htmlFor="edit-converted-text" style={{ display: 'none' }}>
-            {t('review.converted_title')}
-          </label>
           <textarea
             id="edit-converted-text"
+            aria-labelledby="converted-preview-title"
             className="pane-content"
             value={editedText}
             readOnly={!currentItem.block_id}

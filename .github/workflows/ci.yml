@@ -189,3 +189,6 @@ jobs:
       - name: Type-check
         run: npx tsc --noEmit
         working-directory: ui
+      - name: Accessibility lint (A11Y-001..005)
+        run: npm run lint
+        working-directory: ui
