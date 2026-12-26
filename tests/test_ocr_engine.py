@@ -1,5 +1,6 @@
 """OCR engine abstraction and the bundled PP-OCR adapter (OCR-001, OCR-002, OCR-004, OCR-006)."""
 
+import pytest
 from PIL import Image, ImageDraw, ImageFont
 
 from openlargeprint.ocr import (
@@ -157,3 +158,58 @@ def test_lines_are_read_from_the_full_resolution_page():
         assert rapid.text_det.get_preprocess(3508).limit_side_len <= 2000
     finally:
         engine.close()
+
+
+def _line_image(height: int, top: int, bottom: int, *, dark_on_light: bool = True):
+    import numpy as np
+
+    paper, ink = (250, 30) if dark_on_light else (20, 235)
+    crop = np.full((height, 400, 3), paper, dtype=np.uint8)
+    crop[top:bottom, 20:380] = ink
+    return crop
+
+
+@pytest.mark.parametrize("dark_on_light", [True, False])
+def test_line_crop_is_trimmed_to_its_letters(dark_on_light):
+    from openlargeprint.ocr.paddle_engine import trim_to_ink
+
+    crop = _line_image(122, 30, 90, dark_on_light=dark_on_light)
+    trimmed = trim_to_ink(crop)
+    margin = round(0.06 * 60)
+    assert trimmed.shape == (60 + 2 * margin, 400, 3)  # width kept, so word positions stay right
+
+
+def test_blank_or_flat_crop_is_left_alone():
+    import numpy as np
+    from openlargeprint.ocr.paddle_engine import trim_to_ink
+
+    blank = np.full((60, 300, 3), 240, dtype=np.uint8)
+    assert trim_to_ink(blank) is blank
+    faint = blank.copy()
+    faint[20:40, 10:290] = 225  # too little contrast to tell letters from paper
+    assert trim_to_ink(faint) is faint
+
+
+def test_tight_crop_is_not_grown():
+    from openlargeprint.ocr.paddle_engine import trim_to_ink
+
+    crop = _line_image(40, 0, 40)
+    assert trim_to_ink(crop) is crop
+
+
+def test_latin_reader_counts_the_arabic_line_it_cannot_read(tmp_path):
+    from openlargeprint.qa.corpus_builder import BenchmarkCorpusBuilder
+
+    builder = BenchmarkCorpusBuilder(tmp_path)
+    page = Image.new("RGB", (1100, 400), color=(252, 250, 246))
+    draw = ImageDraw.Draw(page)
+    draw.text((70, 80), "Bilingual Agreement", font=ImageFont.load_default(size=34), fill=(20, 20, 20))
+    draw.text((70, 220), builder._arabic_display("تم الاتفاق بين الطرفين على شروط العقد"),
+              font=builder.arabic_font(34), fill=(20, 20, 20))
+    engine = PaddleRapidOcrEngine(language="en")
+    try:
+        result = engine._analyze_page(page, page_num=1)
+    finally:
+        engine.close()
+    assert [line.text for line in result.lines] == ["Bilingual Agreement"]
+    assert result.unread_lines == 1

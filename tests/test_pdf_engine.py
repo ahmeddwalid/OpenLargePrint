@@ -574,3 +574,25 @@ def test_heading_drawn_as_outlines_is_recognised_on_a_text_page(tmp_path: Path):
     texts = _texts(doc)
     assert ocr.calls == 1  # only the empty heading region, never the native text
     assert texts.index("Chapter One") < texts.index("Body text that the page does contain as characters.")
+
+
+def _ocr_line(text: str, y: float, confidence: float, x: float = 100):
+    from openlargeprint.ocr.base import OcrDetectedLine
+
+    return OcrDetectedLine(text=text, polygon=[(x, y), (x + 400, y), (x + 400, y + 40), (x, y + 40)],
+                           confidence=confidence)
+
+
+def test_mixed_script_page_keeps_the_surer_reading_of_each_line():
+    from openlargeprint.importers.pdf.native import merge_readings
+    from openlargeprint.ocr.base import EnginePageResult
+
+    latin = EnginePageResult(lines=[_ocr_line("Bilingual Agreement", 100, 1.0),
+                                    _ocr_line("Notice ol Ihe", 300, 0.62)], unread_lines=2)
+    arabic = EnginePageResult(lines=[_ocr_line("Bilingual Agreement", 102, 0.98),
+                                     _ocr_line("نص الإخطار", 300, 0.97),
+                                     _ocr_line("تم الاتفاق", 200, 0.99),
+                                     _ocr_line("ل يلا", 500, 0.58)], unread_lines=0)
+    merged = merge_readings(latin, arabic)
+    assert [line.text for line in merged.lines] == ["Bilingual Agreement", "تم الاتفاق", "نص الإخطار"]
+    assert merged.unread_lines == 0
