@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Dict
+from typing import Dict, List
 
 from PIL import Image, ImageDraw, ImageFont, features
 import arabic_reshaper
@@ -61,6 +61,7 @@ class BenchmarkCorpusBuilder:
                 "reading_order": lines,
                 "source_pages": list(range(1, int(CASE_EXPECTATIONS[name].get("page_count", 1)) + 1)),
                 "tables": REFERENCE_TABLES.get(name, []),
+                "printed_pages": PRINTED_PAGE_LABELS.get(name, []),
                 "image_count": 2 if name == "images_captions" else 0,
                 "image_pixel_hashes": self._figure_hashes() if name == "images_captions" else [],
                 "license": "Project-authored synthetic fixture; GPL-3.0-or-later",
@@ -92,10 +93,20 @@ class BenchmarkCorpusBuilder:
         out_path = self.output_dir / "02_two_column_law.pdf"
         c = canvas.Canvas(str(out_path), pagesize=letter)
         c.setFont("Helvetica", 10)
-        for x, lines in ((50, REFERENCE_LINES["two_column_law"][:2]), (320, REFERENCE_LINES["two_column_law"][2:])):
-            for y, line in zip((700, 660), lines):
-                assert c.stringWidth(line, "Helvetica", 10) < 250
-                c.drawString(x, y, line)
+        # Each column is a full paragraph wrapped to the column width, as on a
+        # real law report. A page of single lines side by side reads the same
+        # row by row as column by column, so it could not catch a wrong order.
+        width = 230
+        for x, paragraph in ((50, REFERENCE_LINES["two_column_law"][0]), (320, REFERENCE_LINES["two_column_law"][1])):
+            line, y = "", 700
+            for word in paragraph.split():
+                trial = f"{line} {word}".strip()
+                if c.stringWidth(trial, "Helvetica", 10) > width:
+                    c.drawString(x, y, line)
+                    line, y = word, y - 14
+                else:
+                    line = trial
+            c.drawString(x, y, line)
         c.showPage()
         c.save()
         self._write_ground_truth(out_path, "\n".join(REFERENCE_LINES["two_column_law"]))
@@ -402,10 +413,24 @@ CASE_EXPECTATIONS: Dict[str, Dict[str, object]] = {
 }
 
 
+#: Printed page numbers each fixture draws, page by page. The converted book
+#: must carry them as page labels, not as text in the reading flow.
+PRINTED_PAGE_LABELS: Dict[str, List[str]] = {
+    "page_numbering": ["iii", "1"],
+}
+
+
 # Independent authored references, never derived from the pipeline output.
 REFERENCE_LINES = {
     "born_digital_english": ["Contract Law Restatement", "An agreement requires mutual assent and valid consideration to be legally binding.", "Performance may be excused only upon impossibility, impracticability, or frustration."],
-    "two_column_law": ["The plaintiff filed an action for breach.", "Notice was served under Rule 4.", "The defendant moved to dismiss.", "The court upheld jurisdiction."],
+    "two_column_law": [
+        "The plaintiff filed an action for breach of a written supply agreement, alleging that the defendant failed to "
+        "deliver the goods on the dates the contract set. Notice was served under Rule 4 within the time the rule allows, "
+        "and the summons named the defendant at its registered office.",
+        "The defendant moved to dismiss for want of personal jurisdiction, arguing that it had no office in the state. "
+        "The court found that the defendant had directed its sales to buyers in the state for several years and upheld "
+        "jurisdiction over the claim.",
+    ],
     "legal_footnotes": ["The doctrine of promissory estoppel prevents injustice when a promise is relied upon.[1]", "[1] Restatement (Second) of Contracts § 90."],
     "scanned_english": ["IN THE COURT OF APPEALS", "This appeal concerns the interpretation of indemnity clauses.", "We affirm the judgment of the district court."],
     "arabic_scan": list(BenchmarkCorpusBuilder._ARABIC_PAGE_LINES),
@@ -416,7 +441,9 @@ REFERENCE_LINES = {
     "skewed_page": ["Affidavit of Execution"],
     "low_res_scan": ["Low Resolution Scan"],
     "mixed_digital_scan": ["Page 1: Digital cover page with exact searchable text.", "Page 2: Scanned witness statement."],
-    "page_numbering": ["Preface", "iii", "Chapter 1: Principles", "1"],
+    # The printed numbers "iii" and "1" are page furniture: they belong with the
+    # page marker, not in the text, and PRINTED_PAGE_LABELS checks them.
+    "page_numbering": ["Preface", "Chapter 1: Principles"],
     "docx_sample": ["Legal Brief", "The doctrine of res judicata bars re-litigation of the claim.", "Party Role", "Petitioner Appellant"],
     "pptx_sample": ["Corporate Governance Presentation", "Board duties and stakeholder responsibilities", "Opening slide remarks for the board."],
 }

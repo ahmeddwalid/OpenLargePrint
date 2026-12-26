@@ -113,7 +113,9 @@ def test_cli_benchmark_gate_passes_on_the_default_corpus(tmp_path: Path):
         "--out-dir", str(tmp_path / "out"),
         "--fail-on-mismatch",
     ]
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    # The CLI writes UTF-8 (it prints Arabic text that differs from a reference),
+    # so read it as UTF-8 rather than in the Windows console's code page.
+    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "| Case Name |" in result.stdout

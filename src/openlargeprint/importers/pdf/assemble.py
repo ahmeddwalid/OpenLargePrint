@@ -564,6 +564,30 @@ def _label_captions(blocks: List[Block]) -> List[Block]:
     return blocks
 
 
+def _captions_after_pictures(blocks: List[Block]) -> List[Block]:
+    """A caption under a picture is read after it, wherever the model put it.
+
+    The layout model sometimes lists a figure title before the pictures above
+    it; the reader would then hear "Figure 1" before reaching the figure. A
+    caption printed above a table or picture stays where it is.
+    """
+    result = list(blocks)
+    for caption in [b for b in blocks if b.type == BlockType.CAPTION and b.source_bounding_box]:
+        cap = caption.source_bounding_box
+        above = [b for b in result if b.type == BlockType.IMAGE and b.source_bounding_box
+                 and b.source_page == caption.source_page
+                 and b.source_bounding_box.y0 >= cap.y1 - 2  # y grows upwards in the IR
+                 and min(b.source_bounding_box.x1, cap.x1) > max(b.source_bounding_box.x0, cap.x0)]
+        if not above:
+            continue
+        last = max(result.index(b) for b in above)
+        here = result.index(caption)
+        if here < last:
+            result.pop(here)
+            result.insert(last, caption)
+    return result
+
+
 # Regions that come from the file's own drawing objects, not from the layout model.
 GEOMETRIC_LABELS = {"orphan", "embedded_image", "vector_artwork", "ruled_table"}
 
@@ -732,7 +756,7 @@ class PageAssembler:
                 continue
             page.blocks.extend(self._text_region(region, region_words, page))
         # Footnotes close the page, wherever the reading order met them.
-        blocks = _label_captions(self._join_item_continuations(page.blocks))
+        blocks = _captions_after_pictures(_label_captions(self._join_item_continuations(page.blocks)))
         page.blocks = [b for b in blocks if b.type != BlockType.FOOTNOTE] \
             + [b for b in blocks if b.type == BlockType.FOOTNOTE] + notes
         page.blocks = _keep_sentences_whole(page.blocks)

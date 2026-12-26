@@ -221,6 +221,8 @@ def _check_expectations(
     hyp_text: str,
     metrics: Optional[EvaluationMetrics],
     was_rejected: bool,
+    printed_pages: Optional[List[str]] = None,
+    expected_printed_pages: Optional[List[str]] = None,
 ) -> List[str]:
     """Compare a measured case against CASE_EXPECTATIONS (QA-001).
 
@@ -268,6 +270,14 @@ def _check_expectations(
         if expected.get("has_images") and metrics.image_retention <= 0.0:
             mismatches.append("images were expected but none were retained")
 
+    if expected_printed_pages:
+        if printed_pages != expected_printed_pages:
+            mismatches.append(f"printed page numbers {printed_pages} != expected {expected_printed_pages}")
+        words = hyp_text.split()
+        stray = [label for label in expected_printed_pages if label in words]
+        if stray:
+            mismatches.append(f"printed page numbers were read as text: {stray}")
+
     return mismatches
 
 
@@ -308,6 +318,7 @@ class BenchmarkResult(BaseModel):
     peak_vram_mb: float | None = None
     expectation_mismatches: List[str] = Field(default_factory=list)
     fidelity_accepted: bool | None = None
+    transcript: str = ""
 
 
 class BenchmarkReport(BaseModel):
@@ -491,8 +502,11 @@ class BenchmarkRunner:
                         "Conversion success is not a document-fidelity pass.",
                     ] + (["No reference transcript: CER and WER unavailable."] if ref_text is None else []),
                     expectation_mismatches=_check_expectations(
-                        name, page_count=page_count, hyp_text=hyp_text, metrics=metrics, was_rejected=False
+                        name, page_count=page_count, hyp_text=hyp_text, metrics=metrics, was_rejected=False,
+                        printed_pages=[str(page.details.get("printed_page", "")) for page in doc_ir.pages],
+                        expected_printed_pages=(reference or {}).get("printed_pages"),
                     ),
+                    transcript=hyp_text,
                 )
 
                 if cer is not None and wer is not None:
