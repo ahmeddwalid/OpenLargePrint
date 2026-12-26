@@ -39,7 +39,15 @@ describe('remembering books on a shared computer', () => {
   it('turning it off in Settings forgets what was kept', async () => {
     keepSomeHistory();
     const forgotten = vi.fn();
-    render(<SettingsMenu theme="sepia" onThemeChange={() => {}} onHistoryForgotten={forgotten} />);
+    render(
+      <SettingsMenu
+        theme="sepia"
+        onThemeChange={() => {}}
+        interfaceSize={1}
+        onInterfaceSizeChange={() => {}}
+        onHistoryForgotten={forgotten}
+      />
+    );
     await userEvent.click(screen.getByRole('button', { name: /settings/i }));
     const option = screen.getByRole('checkbox', { name: /remember recent books/i });
     expect(option).toBeChecked();

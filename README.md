@@ -38,6 +38,27 @@ the order to read it in, and sets it again in one column at the size you choose
 - **Nothing leaves your computer.** Converting a document makes no internet
   connection at all.
 
+## بالعربية
+
+<div dir="rtl" lang="ar">
+
+يحوّل OpenLargePrint ملفات PDF ومستندات Word وعروض PowerPoint إلى كتب بخط كبير
+لضعاف البصر. يقرأ البرنامج النص ويرتّبه في عمود واحد بالحجم الذي تختاره (من 18
+إلى 28 نقطة أو أي حجم آخر)، على ورق A4 أو A3، ويحفظه في ملف PDF جاهز للطباعة أو
+مستند Word أو صفحة قراءة على الشاشة.
+
+- **العربية والإنجليزية:** يدعم النص من اليمين إلى اليسار والنصوص المختلطة، وواجهة
+  البرنامج متاحة بالعربية.
+- **الكتب الممسوحة ضوئيًا:** تُقرأ الصفحات المصوّرة بالتعرّف الضوئي على الحروف. دقة
+  التعرّف على العربية لم تُقَس بعد على كتب حقيقية كثيرة، لذا راجع الصفحات الممسوحة
+  مع الأصل.
+- **كل شيء على جهازك:** لا يتصل البرنامج بالإنترنت أثناء التحويل.
+
+خطوات التنزيل والتثبيت في القسم التالي (بالإنجليزية). يمكنك الإبلاغ عن أي مشكلة
+بالعربية أو بالإنجليزية.
+
+</div>
+
 ## Download and install
 
 | Your computer | Download |
@@ -91,6 +112,10 @@ Each release has a `SHA256SUMS.txt`. On Linux:
 `sha256sum -c SHA256SUMS.txt --ignore-missing`. On Windows (PowerShell):
 `Get-FileHash .\OpenLargePrint-Setup-x64.exe` and compare with the line in the
 file.
+
+Releases after 0.6.0 also carry a build provenance attestation, which shows
+the file was built by this repository's release workflow. With the GitHub CLI:
+`gh attestation verify OpenLargePrint-Setup-x64.exe --repo ahmeddwalid/OpenLargePrint`.
 
 ## Using it
 

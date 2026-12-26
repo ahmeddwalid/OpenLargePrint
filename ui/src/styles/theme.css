@@ -145,6 +145,50 @@
   --success-text: #a6e39d;
 }
 
+/* High-contrast themes (A11Y-004): yellow or white text on black, with every
+   line and border in the text colour. Pure black is deliberate here, the one
+   place the palette allows it, because these themes exist for readers who need
+   the most contrast the screen can give. */
+[data-theme="contrast-yellow"],
+[data-theme="contrast-white"] {
+  --bg-primary: #000000;
+  --bg-surface: #000000;
+  --bg-surface-raised: #000000;
+  --accent-text: #000000;
+  --warning-bg: #000000;
+  --success-bg: #000000;
+}
+
+[data-theme="contrast-yellow"] {
+  --text-primary: #ffff00;
+  --text-secondary: #ffff00;
+  --text-muted: #ffff00;
+  --border-color: #ffff00;
+  --border-focus: #00ffff;
+  --focus-ring: #00ffff;
+  --accent-primary: #ffff00;
+  --accent-hover: #ffffff;
+  --warning-border: #ffff00;
+  --warning-text: #ffff00;
+  --success-border: #ffff00;
+  --success-text: #ffff00;
+}
+
+[data-theme="contrast-white"] {
+  --text-primary: #ffffff;
+  --text-secondary: #ffffff;
+  --text-muted: #ffffff;
+  --border-color: #ffffff;
+  --border-focus: #ffff00;
+  --focus-ring: #ffff00;
+  --accent-primary: #ffffff;
+  --accent-hover: #ffff00;
+  --warning-border: #ffffff;
+  --warning-text: #ffffff;
+  --success-border: #ffffff;
+  --success-text: #ffffff;
+}
+
 /* Auto Theme: follow OS dark mode preference (A11Y-004) */
 /* When data-theme="auto", light is the default; dark activates via media query */
 @media (prefers-color-scheme: dark) {
@@ -361,7 +405,7 @@ button.secondary-btn {
 }
 
 .radio-sub {
-  font-size: 0.875rem;
+  font-size: var(--font-size-base);
   color: var(--text-secondary);
   margin-top: 2px;
 }
@@ -382,6 +426,22 @@ button.secondary-btn {
   background-color: var(--bg-surface-raised);
 }
 
+button.dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  font-weight: normal;
+}
+
+/* Looks like the secondary button; it is part of the drop area's button. */
+.dropzone-browse {
+  padding: 10px 22px;
+  border: 2px solid var(--border-color);
+  border-radius: var(--radius-md);
+  font-weight: 600;
+}
+
 .dropzone-prompt {
   font-size: 1.1875rem;
   font-weight: 600;
@@ -389,7 +449,7 @@ button.secondary-btn {
 }
 
 .dropzone-help {
-  font-size: 0.9375rem;
+  font-size: var(--font-size-base);
   color: var(--text-muted);
   margin-bottom: 16px;
 }
@@ -416,7 +476,7 @@ button.secondary-btn {
 }
 
 .file-meta {
-  font-size: 0.875rem;
+  font-size: var(--font-size-base);
   color: var(--text-muted);
 }
 
@@ -613,7 +673,7 @@ button.secondary-btn {
   padding: 8px 10px;
   min-height: 44px;
   font-family: inherit;
-  font-size: 0.9375rem;
+  font-size: var(--font-size-base);
   color: var(--text-secondary);
   cursor: pointer;
   display: flex;
@@ -666,7 +726,7 @@ button.secondary-btn {
 }
 
 .reader-search-count {
-  font-size: 0.875rem;
+  font-size: var(--font-size-base);
   font-weight: 600;
   color: var(--text-muted);
   white-space: nowrap;
@@ -700,6 +760,16 @@ mark.reader-search-highlight-active {
   outline: 2px solid var(--border-focus);
 }
 
+[data-theme^="contrast"] mark.reader-search-highlight,
+[data-theme^="contrast"] mark.reader-search-highlight-active {
+  background-color: var(--text-primary);
+  color: #000000;
+}
+
+[data-theme^="contrast"] mark.reader-search-highlight-active {
+  outline: 3px solid var(--focus-ring);
+}
+
 .reader-block-speaking {
   outline: 2px solid var(--accent-primary) !important;
   outline-offset: 6px;
@@ -710,6 +780,11 @@ mark.reader-search-highlight-active {
 [data-theme="dark"] .reader-block-speaking {
   outline: 2px solid var(--accent-primary) !important;
   background-color: rgba(188, 203, 160, 0.12);
+}
+
+[data-theme^="contrast"] .reader-block-speaking {
+  outline: 3px solid var(--focus-ring) !important;
+  background-color: transparent;
 }
 
 .reader-body {
@@ -813,6 +888,13 @@ mark.reader-search-highlight-active {
   border-radius: var(--radius-sm);
 }
 #reader-nav-message:empty { display: none; }
+
+/* Each Reader block keeps its own direction and the reader's chosen font,
+   whatever the interface language (LANG-001). */
+.reader-body [dir] {
+  text-align: start;
+  font-family: inherit;
+}
 
 /* Reading Ruler Guide for Low-Vision Focus (A11Y-001, A11Y-003) */
 .reading-ruler {
@@ -946,10 +1028,21 @@ textarea, input, select {
   *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; }
 }
 
+/* Windows contrast themes (A11Y-004): the system colours replace ours, so states
+   that were shown only by a background colour get an outline or a system colour. */
 @media (forced-colors: active) {
-  .radio-card.selected { outline: 2px solid Highlight; }
+  :focus-visible { outline: 3px solid Highlight; }
+  .radio-card.selected,
+  .format-options .radio-card.selected { outline: 2px solid Highlight; }
   .progress-fill { background: Highlight; forced-color-adjust: none; }
   button, select, input, textarea { border: 1px solid ButtonText; }
+  button:disabled { color: GrayText; border-color: GrayText; }
+  .panel, .review-pane, .reader-body, .reader-toolbar, .settings-panel, .review-banner { border: 1px solid CanvasText; }
+  mark.reader-search-highlight,
+  mark.reader-search-highlight-active { forced-color-adjust: none; background: Mark; color: MarkText; }
+  mark.reader-search-highlight-active { outline: 2px solid Highlight; }
+  .reader-block-speaking { outline: 3px solid Highlight !important; }
+  .reading-ruler { forced-color-adjust: none; background: Highlight; }
 }
 
 .format-options {
@@ -1044,9 +1137,9 @@ input[type="number"], textarea {
   border-block: 1px solid var(--border-color);
 }
 .save-target { display: flex; flex-direction: column; min-width: 0; }
-.save-label { font-size: 0.9375rem; color: var(--text-secondary); }
+.save-label { font-size: var(--font-size-base); color: var(--text-secondary); }
 .save-name { font-weight: 700; overflow-wrap: anywhere; }
-.save-folder { font-size: 0.9375rem; color: var(--text-muted); overflow-wrap: anywhere; }
+.save-folder { font-size: var(--font-size-base); color: var(--text-muted); overflow-wrap: anywhere; }
 .save-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 button.link-btn {
@@ -1065,7 +1158,7 @@ button.convert-btn { margin-top: 20px; min-width: min(100%, 18rem); }
 .advanced-options-section { margin-top: 8px; }
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field-label { font-weight: 600; }
-.field-help { font-size: 0.9375rem; color: var(--text-secondary); }
+.field-help { font-size: var(--font-size-base); color: var(--text-secondary); }
 .field-input {
   width: 100%;
   max-width: 22rem;
@@ -1094,7 +1187,7 @@ button.convert-btn { margin-top: 20px; min-width: min(100%, 18rem); }
   accent-color: var(--accent-primary);
 }
 .check-title { display: block; font-weight: 600; }
-.check-desc { display: block; font-size: 0.9375rem; color: var(--text-secondary); margin-top: 2px; }
+.check-desc { display: block; font-size: var(--font-size-base); color: var(--text-secondary); margin-top: 2px; }
 
 /* Settings menu in the header */
 .settings-menu { position: relative; }
