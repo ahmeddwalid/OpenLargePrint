@@ -3,7 +3,7 @@ name = "openlargeprint"
 version = "0.6.0"
 description = "Accessible, structure-preserving document reconstruction and large-print conversion engine"
 readme = "README.md"
-requires-python = ">=3.11,<3.13"
+requires-python = ">=3.11,<3.14"
 license = { text = "GPL-3.0-or-later" }
 authors = [
     { name = "OpenLargePrint Contributors" }
