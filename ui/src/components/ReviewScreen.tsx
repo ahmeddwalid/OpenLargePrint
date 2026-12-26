@@ -6,7 +6,7 @@ interface ReviewScreenProps {
   reviewItems: ReviewItem[];
   onAccept: (itemId: string, editedText?: string) => void;
   onAcceptAll?: (currentId?: string, currentEditedText?: string) => void;
-  onRetry: (item: ReviewItem) => Promise<string | null>;
+  onRetry: (item: ReviewItem) => Promise<void>;
   onFinish: () => void;
 }
 
@@ -20,17 +20,29 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
   const { t } = useI18n();
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isRetrying, setIsRetrying] = useState(false);
-  const [editedText, setEditedText] = useState<string>('');
-  const [retryResult, setRetryResult] = useState<string | null>(null);
+  const [retryMessage, setRetryMessage] = useState<string | null>(null);
 
   const currentItem = reviewItems[currentIndex] || null;
 
+  // The editor holds the current section's text from the first render, and is
+  // reloaded only when another section is shown. Loading it in an effect drew
+  // an empty box first, and reloaded it whenever the list was copied, which
+  // could replace what the person had typed.
+  const [editedText, setEditedText] = useState<string>(currentItem?.converted_text ?? '');
+  const [editedId, setEditedId] = useState<string | undefined>(currentItem?.id);
+  if (currentItem && currentItem.id !== editedId) {
+    setEditedId(currentItem.id);
+    setEditedText(currentItem.converted_text);
+  }
+
+  // After a retry the page's sections are replaced: show the first of them.
+  const [retriedPage, setRetriedPage] = useState<number | null>(null);
   React.useEffect(() => {
-    if (currentItem) {
-      setEditedText(currentItem.converted_text);
-      setRetryResult(null);
-    }
-  }, [currentIndex, currentItem]);
+    if (retriedPage === null) return;
+    const first = reviewItems.findIndex((item) => item.source_page === retriedPage);
+    if (first >= 0) setCurrentIndex(first);
+    setRetriedPage(null);
+  }, [reviewItems, retriedPage]);
 
   if (!currentItem || reviewItems.length === 0) {
     return (
@@ -52,18 +64,21 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
   }
 
   const handleNext = () => {
+    setRetryMessage(null);
     if (currentIndex < reviewItems.length - 1) {
       setCurrentIndex(currentIndex + 1);
     }
   };
 
   const handlePrev = () => {
+    setRetryMessage(null);
     if (currentIndex > 0) {
       setCurrentIndex(currentIndex - 1);
     }
   };
 
   const handleAcceptCurrent = () => {
+    setRetryMessage(null);
     onAccept(currentItem.id, editedText);
     if (currentIndex < reviewItems.length - 1) {
       setCurrentIndex(currentIndex + 1);
@@ -82,11 +97,14 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
 
   const handleRetryCurrent = async () => {
     setIsRetrying(true);
+    setRetryMessage(null);
     try {
-      const result = await onRetry(currentItem);
-      setRetryResult(result || 'Recognition could not be repeated. Your current correction is unchanged.');
-    } catch {
-      setRetryResult('Recognition could not be repeated. Your current correction is unchanged.');
+      await onRetry(currentItem);
+      setRetriedPage(currentItem.source_page);
+      setRetryMessage(t('review.retry_done'));
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      setRetryMessage(t('review.retry_failed', { reason }));
     } finally {
       setIsRetrying(false);
     }
@@ -111,7 +129,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
         }}
       >
         <h2 id="review-title" style={{ fontSize: '1.375rem' }}>
-          Page {currentItem.source_page}: Section {currentIndex + 1} of {reviewItems.length}
+          {t('review.section_heading', { page: currentItem.source_page, index: currentIndex + 1, total: reviewItems.length })}
         </h2>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
           <button
@@ -175,8 +193,8 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
             }}
           >
             {currentItem.original_preview ? (
-              <img src={currentItem.original_preview} alt={`Original page ${currentItem.source_page}`} style={{ width: '100%', height: 'auto' }} />
-            ) : currentItem.original_snippet || 'Page preview unavailable. Compare this text with the original document.'}
+              <img src={currentItem.original_preview} alt={t('review.original_alt', { page: currentItem.source_page })} style={{ width: '100%', height: 'auto' }} />
+            ) : currentItem.original_snippet || t('review.preview_unavailable')}
           </div>
         </div>
 
@@ -207,13 +225,9 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
         </div>
       </div>
 
-      {retryResult && (
-        <section className="review-pane" aria-live="polite">
-          <h3>{t('review.retry_title')}</h3>
-          <p>{t('review.retry_help')}</p>
-          <p style={{ whiteSpace: 'pre-wrap' }}>{retryResult}</p>
-        </section>
-      )}
+      <p role="status" className="field-help">
+        {retryMessage}
+      </p>
 
       <div className="review-actions" style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
         <button

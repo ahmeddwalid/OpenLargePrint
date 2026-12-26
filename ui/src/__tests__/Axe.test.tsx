@@ -25,11 +25,11 @@ const book: DocumentIR = {
   source_file: 'contract.pdf',
   source_mime: 'application/pdf',
   page_count: 2,
-  // Page markers are left out until they stop using role="separator", which
-  // is fixed together with the Reader's page navigation.
   blocks: [
+    { id: 'm1', block_type: 'page_marker', text: '', source_page: 1 },
     { id: 'h1', block_type: 'heading', heading_level: 1, text: 'Contract law', source_page: 1 },
     { id: 'p1', block_type: 'paragraph', text: 'An offer must be accepted.', source_page: 1 },
+    { id: 'm2', block_type: 'page_marker', text: '', source_page: 2 },
     { id: 'p2', block_type: 'paragraph', text: 'عقد بيع ابتدائي', source_page: 2 },
   ],
 };
@@ -50,7 +50,7 @@ describe('axe finds no accessibility violations', () => {
     ['progress', (
       <ProgressScreen
         fileName="contract.pdf" onCancel={vi.fn()}
-        progress={{ currentPage: 3, totalPages: 10, stage: 'ocr', humanMessage: 'Reading page 3 of 10', percent: 30 }}
+        progress={{ currentPage: 3, totalPages: 10, stage: 'ocr', percent: 30 }}
       />
     )],
     ['review', (

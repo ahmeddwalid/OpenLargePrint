@@ -94,7 +94,7 @@ describe('ReaderView', () => {
         onExport={vi.fn()}
       />
     );
-    expect(screen.getByLabelText(/exported file destination/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/saved file/i)).toBeInTheDocument();
   });
 
   it('toggles table of contents drawer and lists headings (UI-001, OUT-002)', async () => {

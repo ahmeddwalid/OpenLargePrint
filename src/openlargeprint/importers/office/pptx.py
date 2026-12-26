@@ -67,8 +67,8 @@ class PptxImporter(BaseImporter):
                 progress_callback(
                     slide_idx,
                     total_slides,
-                    "extracting",
-                    f"Extracting slide presentation — slide {slide_idx} of {total_slides}",
+                    "reading_slides",
+                    f"Reading slide {slide_idx} of {total_slides}",
                 )
 
             # 1. Slide PageMetadata

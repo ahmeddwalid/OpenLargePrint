@@ -870,6 +870,25 @@ mark.reader-search-highlight-active {
   text-align: right;
 }
 
+/* Go to page and pages to save in the Reader toolbar (OUT-010) */
+.reader-field {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.reader-field label { font-weight: 600; }
+.reader-page-input {
+  width: 9rem;
+  min-height: 48px;
+  padding: 6px 10px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+}
+#reader-nav-message:empty { display: none; }
+
 /* Each Reader block keeps its own direction and the reader's chosen font,
    whatever the interface language (LANG-001). */
 .reader-body [dir] {

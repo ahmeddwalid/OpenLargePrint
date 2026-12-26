@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { UpdateInfo, dismissUpdate } from '../api/update-checker';
+import { useI18n } from '../i18n/i18n';
 
 interface UpdateNotificationProps {
   updateInfo: UpdateInfo;
@@ -10,6 +11,7 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
   updateInfo,
   onDismiss,
 }) => {
+  const { t } = useI18n();
   const [isUpdating, setIsUpdating] = useState(false);
   const [updateStatus, setUpdateStatus] = useState<string | null>(null);
   const [showNotes, setShowNotes] = useState(false);
@@ -27,18 +29,17 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
     }
 
     setIsUpdating(true);
-    setUpdateStatus('Downloading installer...');
+    setUpdateStatus(t('update.downloading'));
 
     try {
       const tauri = (window as unknown as { __TAURI__?: { core?: { invoke: (cmd: string, args: Record<string, unknown>) => Promise<unknown> } } }).__TAURI__;
 
       if (tauri?.core?.invoke) {
-        setUpdateStatus('Downloading update package...');
         await tauri.core.invoke('download_and_apply_update', {
           downloadUrl: updateInfo.downloadUrl,
           expectedSha256: updateInfo.expectedSha256,
         });
-        setUpdateStatus('Launching installer...');
+        setUpdateStatus(t('update.launching'));
       } else {
         // Fallback for browser / non-Tauri mode
         window.open(updateInfo.downloadUrl, '_blank');
@@ -46,7 +47,7 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
       }
     } catch (err) {
       console.error('Update installation error:', err);
-      setUpdateStatus('Automatic update could not start. Opening release page.');
+      setUpdateStatus(t('update.failed'));
       setTimeout(() => {
         if (updateInfo.releaseUrl) {
           window.open(updateInfo.releaseUrl, '_blank');
@@ -68,7 +69,7 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
   return (
     <div
       role="region"
-      aria-label="Software update announcement"
+      aria-label={t('update.region_label')}
       style={{
         backgroundColor: 'var(--bg-surface)',
         border: '2px solid var(--border-color)',
@@ -91,10 +92,10 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
       >
         <div>
           <div style={{ fontWeight: 700, fontSize: '1.05rem', color: 'var(--text-primary)' }}>
-            OpenLargePrint {updateInfo.latestVersion} is available
+            {t('update.available', { version: updateInfo.latestVersion })}
           </div>
           <div style={{ color: 'var(--text-secondary)', marginTop: '2px' }}>
-            Current installed version: {updateInfo.currentVersion}
+            {t('update.installed', { version: updateInfo.currentVersion })}
           </div>
         </div>
 
@@ -114,7 +115,7 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
                 cursor: 'pointer',
               }}
             >
-              {showNotes ? 'Hide notes' : 'View changes'}
+              {showNotes ? t('update.hide_notes') : t('update.show_notes')}
             </button>
           )}
 
@@ -134,7 +135,11 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
               opacity: isUpdating ? 0.7 : 1,
             }}
           >
-            {isUpdating ? (updateStatus ?? 'Updating...') : updateInfo.downloadUrl && updateInfo.expectedSha256 ? 'Download and install update' : 'View release downloads'}
+            {isUpdating
+              ? (updateStatus ?? t('update.updating'))
+              : updateInfo.downloadUrl && updateInfo.expectedSha256
+                ? t('update.install')
+                : t('update.view_downloads')}
           </button>
 
           <button
@@ -149,9 +154,8 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
               color: 'var(--text-secondary)',
               cursor: 'pointer',
             }}
-            aria-label="Dismiss update notification"
           >
-            Dismiss
+            {t('update.dismiss')}
           </button>
         </div>
       </div>

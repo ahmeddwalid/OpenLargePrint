@@ -150,6 +150,9 @@ class ReviewDataEvent(BaseModel):
     total_flagged: int
     flagged_pages: List[FlaggedPageReview]
     summary_message: str  # "3 pages may need review" (UI-005)
+    # Set after retry_page: the page that was recognised again and its new blocks.
+    page_number: Optional[int] = None
+    page_blocks: Optional[List[dict[str, Any]]] = None
 
 
 class InspectResultEvent(BaseModel):

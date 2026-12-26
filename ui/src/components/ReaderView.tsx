@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { APP_THEMES, AppTheme, DocumentBlock, DocumentIR, InlineStyle } from '../types';
 import { sidecar } from '../api/sidecarClient';
 import { useI18n } from '../i18n/i18n';
+import { loadReadingPage, parsePageList, saveReadingPage } from '../api/pages';
 
 interface ReaderViewProps {
   documentIR: DocumentIR;
@@ -154,7 +155,10 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   const [readerFont, setReaderFont] = useState<ReaderFont>('hyperlegible');
   const [showRuler, setShowRuler] = useState<boolean>(false);
   const [rulerTop, setRulerTop] = useState<number>(180);
-  const [selectedPageFilter, setSelectedPageFilter] = useState<number | 'all'>('all');
+  // Moving around a long book (OUT-010): go to an original page, save a page range.
+  const [goToPage, setGoToPage] = useState<string>('');
+  const [pagesToSave, setPagesToSave] = useState<string>('');
+  const [navMessage, setNavMessage] = useState<string | null>(null);
 
   // Outline / TOC state (OUT-002, UI-001)
   const [showOutline, setShowOutline] = useState<boolean>(false);
@@ -192,9 +196,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       : t('reader.page_marker', { page });
   };
 
-  const filteredBlocks = selectedPageFilter === 'all'
-    ? documentIR.blocks
-    : documentIR.blocks.filter((b) => b.source_page === selectedPageFilter);
+  const filteredBlocks = documentIR.blocks;
 
   const pages = Array.from(
     new Set(documentIR.blocks.map((b) => b.source_page).filter((p): p is number => p !== undefined))
@@ -347,17 +349,74 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     };
   }, []);
 
-  const handleJumpToOutline = (id: string, page?: number) => {
-    if (selectedPageFilter !== 'all' && page !== undefined && selectedPageFilter !== page) {
-      setSelectedPageFilter('all');
+  const scrollToBlock = (id: string, focus: boolean) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+      if (focus) el.focus?.();
     }
-    setTimeout(() => {
-      const el = document.getElementById(id);
-      if (el) {
-        el.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
-        el.focus?.();
-      }
-    }, 60);
+  };
+
+  const handleJumpToOutline = (id: string) => {
+    scrollToBlock(id, true);
+  };
+
+  /** First block of an original page: its marker when there is one. */
+  const firstBlockOfPage = (page: number): DocumentBlock | undefined =>
+    documentIR.blocks.find((b) => b.block_type === 'page_marker' && b.source_page === page) ??
+    documentIR.blocks.find((b) => b.source_page === page);
+
+  const handleGoToPage = (event: React.FormEvent) => {
+    event.preventDefault();
+    const page = Number(goToPage.trim());
+    const target = Number.isInteger(page) ? firstBlockOfPage(page) : undefined;
+    if (!target) {
+      setNavMessage(t('reader.goto_missing', { page: goToPage.trim(), first: pages[0], last: pages[pages.length - 1] }));
+      return;
+    }
+    setNavMessage(null);
+    scrollToBlock(target.id, true);
+  };
+
+  // Remember the original page the reader has reached, and open the book there next time.
+  const pageCount = documentIR.page_count;
+  const sourceFile = documentIR.source_file;
+  useEffect(() => {
+    const saved = loadReadingPage(sourceFile, pageCount);
+    const target = saved !== null && saved !== pages[0] ? firstBlockOfPage(saved) : undefined;
+    if (saved !== null && target) {
+      scrollToBlock(target.id, false);
+      setNavMessage(t('reader.resumed', { page: saved }));
+    }
+    // Only when a different book is opened.
+  }, [sourceFile, pageCount]);
+
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') return;
+    const markers = documentIR.blocks.filter((b) => b.block_type === 'page_marker' && b.source_page);
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const reached = entries.filter((e) => e.isIntersecting).map((e) => Number((e.target as HTMLElement).dataset.page));
+        if (reached.length) saveReadingPage(sourceFile, pageCount, Math.max(...reached));
+      },
+      { rootMargin: '0px 0px -70% 0px' }
+    );
+    markers.forEach((b) => {
+      const el = document.getElementById(b.id);
+      if (el) observer.observe(el);
+    });
+    return () => observer.disconnect();
+  }, [documentIR.blocks, sourceFile, pageCount]);
+
+  const savePages = pagesToSave.trim() ? parsePageList(pagesToSave, pages) : undefined;
+
+  const handleSave = () => {
+    if (savePages === null) {
+      setNavMessage(t('reader.save_pages_invalid', { first: pages[0], last: pages[pages.length - 1] }));
+      return;
+    }
+    setNavMessage(null);
+    onExport({ pages: savePages, fontPt: fontSize, lineSpacing: lineHeight });
   };
 
   return (
@@ -373,7 +432,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       {/* Export Success File Access Banner */}
       {exportedFilePath && (
         <aside
-          aria-label="Exported file destination"
+          aria-label={t('reader.saved_file_label')}
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -436,14 +495,14 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       {/* Reader Controls Toolbar OUT-002 */}
       <nav
         className="reader-toolbar"
-        aria-label="Reader adjustment controls"
+        aria-label={t('reader.toolbar_label')}
         style={{ flexWrap: 'wrap', gap: '12px' }}
       >
         <button
           type="button"
           className="secondary-btn"
           onClick={onBack}
-          aria-label="Back to document options"
+          aria-label={t('reader.back_label')}
           style={{ minHeight: '48px' }}
         >
           {t('reader.back')}
@@ -720,53 +779,44 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         </button>
 
         {pages.length > 1 && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <label htmlFor="page-jump-select" style={{ fontWeight: 600 }}>
-              {t('reader.page_label')}
-            </label>
-            <select
-              id="page-jump-select"
-              value={selectedPageFilter}
-              onChange={(e) => {
-                const val = e.target.value;
-                setSelectedPageFilter(val === 'all' ? 'all' : parseInt(val, 10));
-              }}
-              style={{
-                minHeight: '48px',
-                padding: '6px 10px',
-                backgroundColor: 'var(--bg-primary)',
-                color: 'var(--text-primary)',
-                border: '1px solid var(--border-color)',
-                borderRadius: 'var(--radius-sm)',
-              }}
-            >
-              <option value="all">{t('reader.all_pages', { count: String(pages.length) })}</option>
-              {pages.map((p) => (
-                <option key={p} value={p}>
-                  Page {p}
-                </option>
-              ))}
-            </select>
-          </div>
+          <form className="reader-field" onSubmit={handleGoToPage}>
+            <label htmlFor="reader-goto-page">{t('reader.goto_label')}</label>
+            <input
+              id="reader-goto-page"
+              className="reader-page-input"
+              inputMode="numeric"
+              value={goToPage}
+              onChange={(e) => setGoToPage(e.target.value)}
+              aria-describedby="reader-nav-message"
+            />
+            <button type="submit" className="secondary-btn" style={{ minHeight: '48px' }}>
+              {t('reader.goto_button')}
+            </button>
+          </form>
         )}
 
-        <button
-          type="button"
-          className="primary-btn"
-          onClick={() => {
-            onExport({
-              pages: selectedPageFilter === 'all' ? undefined : [selectedPageFilter],
-              fontPt: fontSize,
-              lineSpacing: lineHeight,
-            });
-          }}
-          aria-label="Export this view"
-          style={{ minHeight: '48px' }}
-        >
-          {selectedPageFilter === 'all'
-            ? t('reader.save_document')
-            : t('reader.save_page', { page: String(selectedPageFilter) })}
-        </button>
+        <div className="reader-field">
+          {pages.length > 1 && (
+            <>
+              <label htmlFor="reader-save-pages">{t('reader.save_pages_label')}</label>
+              <input
+                id="reader-save-pages"
+                className="reader-page-input"
+                value={pagesToSave}
+                placeholder={t('reader.save_pages_placeholder')}
+                onChange={(e) => setPagesToSave(e.target.value)}
+                aria-describedby="reader-nav-message"
+              />
+            </>
+          )}
+          <button type="button" className="primary-btn" onClick={handleSave} style={{ minHeight: '48px' }}>
+            {savePages ? t('reader.save_pages', { pages: pagesToSave.trim() }) : t('reader.save_document')}
+          </button>
+        </div>
+
+        <p id="reader-nav-message" className="field-help" role="status">
+          {navMessage}
+        </p>
       </nav>
 
       {/* In-Reader High-Contrast Search Bar (A11Y-002, A11Y-003) */}
@@ -856,7 +906,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 type="button"
                 className="secondary-btn"
                 onClick={() => setShowOutline(false)}
-                aria-label="Close contents"
+                aria-label={t('reader.close_contents')}
                 style={{ minHeight: '48px', minWidth: '48px', padding: '2px 8px' }}
               >
                 ✕
@@ -873,7 +923,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                     <button
                       type="button"
                       className="reader-outline-item-btn"
-                      onClick={() => handleJumpToOutline(item.id, item.source_page)}
+                      onClick={() => handleJumpToOutline(item.id)}
                       style={{ paddingInlineStart: indent }}
                     >
                       <span
@@ -1026,8 +1076,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   key={block.id}
                   id={block.id}
                   tabIndex={-1}
-                  role="separator"
-                  aria-label={pageLabel(block)}
+                  data-page={block.source_page}
                   className={speakingClass}
                   style={{
                     margin: '2em 0 1.2em 0',
@@ -1061,7 +1110,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 >
                   <img
                     src={src}
-                    alt={block.image_asset?.alt_text || `Figure from page ${block.source_page}`}
+                    alt={block.image_asset?.alt_text || t('reader.figure_alt', { page: block.source_page ?? '' })}
                     style={{
                       maxWidth: '100%',
                       height: 'auto',
