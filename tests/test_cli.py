@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+
+import pytest
 from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas
 
@@ -101,13 +103,19 @@ def test_sidecar_accepts_utf8_paths_with_windows_code_page(tmp_path: Path):
 
 def test_cli_benchmark_gate_passes_on_the_default_corpus(tmp_path: Path):
     """The benchmark must be runnable as a release gate (QA-001)."""
+    from openlargeprint.qa.benchmark import _missing_models
+
+    if _missing_models():
+        pytest.skip("The accuracy gate needs the pinned models: run scripts/fetch_models.py")
     cmd = CLI_CMD + [
         "benchmark",
         "--corpus-dir", str(tmp_path / "corpus"),
         "--out-dir", str(tmp_path / "out"),
         "--fail-on-mismatch",
     ]
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    # The CLI writes UTF-8 (it prints Arabic text that differs from a reference),
+    # so read it as UTF-8 rather than in the Windows console's code page.
+    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "| Case Name |" in result.stdout

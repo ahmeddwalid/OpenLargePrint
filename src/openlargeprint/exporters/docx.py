@@ -29,7 +29,6 @@ from openlargeprint.security.isolation import log_safe_info
 from .base import BaseExporter, ExportOptions, PaperSize
 from .common import (
     BLANK_TOKEN,
-    PRINT_REMINDER,
     caption_label,
     has_original_crop,
     is_retained_page,
@@ -40,8 +39,10 @@ from .common import (
     split_marker,
     styled_segments,
     table_as_entries,
+    table_note,
 )
 from .fonts import FONT_FAMILY, bundled_font_dir
+from .labels import document_language, label
 
 _ILLEGAL_XML_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x84\x86-\x9f]")
 INK = RGBColor(0x1A, 0x1A, 0x1A)
@@ -110,6 +111,7 @@ class DocxExporter(BaseExporter):
         log_safe_info(f"Writing large-print Word document at {options.body_pt}pt on {options.paper_size.value}")
         self._options = options
         self._pages = pages_by_number(doc)
+        self._lang = document_language(doc)
         document = docx.Document()
         self._document = document
         section = document.sections[0]
@@ -125,7 +127,7 @@ class DocxExporter(BaseExporter):
         view.set(qn("w:val"), "print")
         self._embed_fonts(document)
         props = document.core_properties
-        props.title = clean_xml_string(doc.metadata.title) or "Large print"
+        props.title = clean_xml_string(doc.metadata.title) or label(self._lang, "untitled")
         props.author = "OpenLargePrint"
         props.comments = f"Large print, {options.body_pt:g} pt on {options.paper_size.value}. Print at 100% (actual size)."
 
@@ -133,7 +135,7 @@ class DocxExporter(BaseExporter):
         self._height = Emu(section.page_height - section.top_margin - section.bottom_margin)
         if doc.metadata.title:
             document.add_paragraph(clean_xml_string(doc.metadata.title), style="Title")
-        self._note_paragraph(PRINT_REMINDER)
+        self._note_paragraph(label(self._lang, "print_reminder"))
         for block in doc.blocks:
             self._block(block)
 
@@ -243,6 +245,9 @@ class DocxExporter(BaseExporter):
     def _footer(self, section) -> None:
         paragraph = section.footer.paragraphs[0]
         paragraph.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        if self._lang == "ar":
+            _place(paragraph._p.get_or_add_pPr(), OxmlElement("w:bidi"), _PPR_ORDER)
+            paragraph.alignment = WD_ALIGN_PARAGRAPH.LEFT
         size = Pt(max(12.0, self._options.body_pt * 0.6))
 
         def text(value: str) -> None:
@@ -267,9 +272,9 @@ class DocxExporter(BaseExporter):
                     element.set(qn("w:fldCharType"), kind)
                     run._r.append(element)
 
-        text("Page ")
+        text(label(self._lang, "page_word") + " ")
         field("PAGE")
-        text(" of ")
+        text(" " + label(self._lang, "of_word") + " ")
         field("NUMPAGES")
 
     def _embed_fonts(self, document) -> None:
@@ -332,15 +337,24 @@ class DocxExporter(BaseExporter):
                     run.underline = True if "u" in tags else None
 
     def _direction(self, paragraph, block: Block) -> None:
-        if block.text_direction != TextDirection.RTL:
-            return
+        if block.text_direction == TextDirection.RTL:
+            self._right_to_left(paragraph)
+
+    @staticmethod
+    def _right_to_left(paragraph) -> None:
         paragraph.alignment = WD_ALIGN_PARAGRAPH.RIGHT
         _place(paragraph._p.get_or_add_pPr(), OxmlElement("w:bidi"), _PPR_ORDER)
         for run in paragraph.runs:
             _place(run._r.get_or_add_rPr(), OxmlElement("w:rtl"), _RPR_ORDER)
 
     def _note_paragraph(self, text: str) -> None:
-        self._document.add_paragraph(clean_xml_string(text), style="Reader Note")
+        self._label_paragraph(text, "Reader Note")
+
+    def _label_paragraph(self, text: str, style: str) -> None:
+        """A paragraph of the app's own words, set in the book's direction."""
+        paragraph = self._document.add_paragraph(clean_xml_string(text), style=style)
+        if self._lang == "ar":
+            self._right_to_left(paragraph)
 
     def _picture(self, path: str, width_pt: float, height_pt: float, alt: str, align=WD_ALIGN_PARAGRAPH.CENTER) -> None:
         if self._options.monochrome:
@@ -367,14 +381,14 @@ class DocxExporter(BaseExporter):
             return path
 
     def _notes(self, block: Block) -> None:
-        note = reader_note(block)
+        note = reader_note(block, self._lang)
         if note:
             self._note_paragraph(note)
         asset = block.image_asset
         if has_original_crop(block) and asset.file_path and Path(asset.file_path).exists():
             w, h = picture_size(block, self._width.pt, self._height.pt, self._options.body_pt)
-            self._picture(asset.file_path, w, h, f"The original lines from page {block.source_page}",
-                          WD_ALIGN_PARAGRAPH.LEFT)
+            self._picture(asset.file_path, w, h, label(self._lang, "original_lines_alt", page=block.source_page),
+                          WD_ALIGN_PARAGRAPH.RIGHT if self._lang == "ar" else WD_ALIGN_PARAGRAPH.LEFT)
 
     def _block(self, block: Block) -> None:
         document = self._document
@@ -384,8 +398,8 @@ class DocxExporter(BaseExporter):
                 return
             if self._options.page_break_on_source_page and block.page_marker > 1:
                 document.add_page_break()
-            label = page_label(block.page_marker, self._pages.get(block.page_marker))
-            document.add_paragraph(label, style="Original Page")
+            self._label_paragraph(page_label(block.page_marker, self._pages.get(block.page_marker), self._lang),
+                                  "Original Page")
             return
         if block.type in (BlockType.TITLE, BlockType.HEADING):
             level = 1 if block.type == BlockType.TITLE else max(1, min(3, block.level or 2))
@@ -415,9 +429,9 @@ class DocxExporter(BaseExporter):
             return
         if block.type == BlockType.CAPTION:
             paragraph = document.add_paragraph(style="Caption")
-            label = caption_label(block)
-            if label:
-                paragraph.add_run(label).bold = True
+            lead = caption_label(block, self._lang)
+            if lead:
+                paragraph.add_run(lead).bold = True
             self._runs(paragraph, block.text or "", block)
             self._direction(paragraph, block)
             return
@@ -447,11 +461,12 @@ class DocxExporter(BaseExporter):
                 return
             retained = is_retained_page(block)
             if retained:
-                note = reader_note(block)
+                note = reader_note(block, self._lang)
                 if note:
                     self._note_paragraph(note)
             w, h = picture_size(block, self._width.pt, self._height.pt, b, retained=retained)
-            self._picture(asset.file_path, w, h, asset.alt_text or f"Picture from page {block.source_page}")
+            self._picture(asset.file_path, w, h,
+                          asset.alt_text or label(self._lang, "picture_alt", page=block.source_page))
             return
         paragraph = document.add_paragraph()
         self._runs(paragraph, block.text or "", block)
@@ -463,12 +478,12 @@ class DocxExporter(BaseExporter):
         b = self._options.body_pt
         cell_pt = max(14.0, b * 0.88)
         fit = evaluate_table_fit(table, available_width=self._width.pt, font_pt=cell_pt, min_readable_pt=14.0)
-        for note in dict.fromkeys(n for n in (reader_note(block), fit.warning) if n):
+        for note in dict.fromkeys(n for n in (reader_note(block, self._lang), table_note(fit, self._lang)) if n):
             self._note_paragraph(note)
         if block.image_asset and block.image_asset.file_path and Path(block.image_asset.file_path).exists():
             w, h = picture_size(block, self._width.pt, self._height.pt, b)
             self._picture(block.image_asset.file_path, w, h,
-                          block.image_asset.alt_text or f"Original table from page {block.source_page}")
+                          block.image_asset.alt_text or label(self._lang, "table_alt", page=block.source_page))
         def caption(text: Optional[str]) -> None:
             if text:
                 paragraph = self._document.add_paragraph(style="Caption")
@@ -483,11 +498,11 @@ class DocxExporter(BaseExporter):
                     paragraph = self._document.add_paragraph(style="List Item")
                     paragraph.paragraph_format.keep_with_next = True
                     paragraph.add_run(clean_xml_string(lead)).bold = True
-                for label, value in details:
+                for heading, value in details:
                     paragraph = self._document.add_paragraph(style="List Item")
                     paragraph.paragraph_format.left_indent = Pt(b * 1.4)
-                    if label:
-                        paragraph.add_run(clean_xml_string(label) + ": ").bold = True
+                    if heading:
+                        paragraph.add_run(clean_xml_string(heading) + ": ").bold = True
                     self._runs(paragraph, value)
             return
         parts = fit.split_tables if fit.tier == TableTier.SPLIT and fit.split_tables else [table]

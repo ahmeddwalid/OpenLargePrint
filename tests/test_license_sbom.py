@@ -48,6 +48,7 @@ def test_sbom_inventory_completeness():
         "Atkinson Hyperlegible",
         "reportlab",
         "arabic-reshaper",
+        "python-bidi",
         "python-pptx",
     ]
     for exp in expected_components:

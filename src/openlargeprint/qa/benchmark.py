@@ -221,6 +221,8 @@ def _check_expectations(
     hyp_text: str,
     metrics: Optional[EvaluationMetrics],
     was_rejected: bool,
+    printed_pages: Optional[List[str]] = None,
+    expected_printed_pages: Optional[List[str]] = None,
 ) -> List[str]:
     """Compare a measured case against CASE_EXPECTATIONS (QA-001).
 
@@ -254,12 +256,43 @@ def _check_expectations(
             mismatches.append(f"expected text is missing from the output: {keyword!r}")
 
     if metrics is not None:
+        if "max_cer" in expected:
+            ceiling = float(expected["max_cer"])  # type: ignore[arg-type]
+            if metrics.cer is None:
+                mismatches.append("no reference transcript, so the recognised text could not be checked")
+            elif metrics.cer > ceiling:
+                read = " ".join(hyp_text.split())
+                read = read if len(read) <= 160 else read[:157] + "..."
+                mismatches.append(f"character error rate {metrics.cer:.3f} is above the limit {ceiling:.2f}; "
+                                  f"read: {read!r}")
         if expected.get("has_table") and metrics.table_score <= 0.0:
             mismatches.append("a table was expected but no table structure was detected")
         if expected.get("has_images") and metrics.image_retention <= 0.0:
             mismatches.append("images were expected but none were retained")
 
+    if expected_printed_pages:
+        if printed_pages != expected_printed_pages:
+            mismatches.append(f"printed page numbers {printed_pages} != expected {expected_printed_pages}")
+        words = hyp_text.split()
+        stray = [label for label in expected_printed_pages if label in words]
+        if stray:
+            mismatches.append(f"printed page numbers were read as text: {stray}")
+
     return mismatches
+
+
+def _missing_models() -> List[str]:
+    """Pinned models that are not installed or fail their SHA-256 check."""
+    from openlargeprint.models.manager import ModelManager
+
+    manager = ModelManager()
+    missing = []
+    for key in manager.catalog.list_defaults():
+        try:
+            manager.get_model_path(key, verify=True)
+        except Exception:
+            missing.append(key)
+    return missing
 
 
 class BenchmarkCase(BaseModel):
@@ -285,6 +318,7 @@ class BenchmarkResult(BaseModel):
     peak_vram_mb: float | None = None
     expectation_mismatches: List[str] = Field(default_factory=list)
     fidelity_accepted: bool | None = None
+    transcript: str = ""
 
 
 class BenchmarkReport(BaseModel):
@@ -300,6 +334,9 @@ class BenchmarkReport(BaseModel):
     average_speed_s_per_page: float = 0.0
     peak_ram_mb: float = 0.0
     expectation_failures: int = 0
+    # Pinned models that were not installed and verified: their results do not
+    # describe the shipped pipeline, so the gate fails (SEC-006, QA-003).
+    missing_models: List[str] = Field(default_factory=list)
 
     def to_markdown_table(self) -> str:
         """Format benchmark results as a clean Markdown table (anti-slop, subject-grounded)."""
@@ -336,6 +373,7 @@ class BenchmarkRunner:
 
     def run_benchmark(self, out_dir: Optional[Path | str] = None) -> BenchmarkReport:
         """Execute all benchmark cases and compile full metrics report."""
+        missing_models = _missing_models()
         cases = self.builder.build_all()
         target_out = Path(out_dir) if out_dir else self.corpus_dir / "outputs"
         target_out.mkdir(parents=True, exist_ok=True)
@@ -464,8 +502,11 @@ class BenchmarkRunner:
                         "Conversion success is not a document-fidelity pass.",
                     ] + (["No reference transcript: CER and WER unavailable."] if ref_text is None else []),
                     expectation_mismatches=_check_expectations(
-                        name, page_count=page_count, hyp_text=hyp_text, metrics=metrics, was_rejected=False
+                        name, page_count=page_count, hyp_text=hyp_text, metrics=metrics, was_rejected=False,
+                        printed_pages=[str(page.details.get("printed_page", "")) for page in doc_ir.pages],
+                        expected_printed_pages=(reference or {}).get("printed_pages"),
                     ),
+                    transcript=hyp_text,
                 )
 
                 if cer is not None and wer is not None:
@@ -513,6 +554,7 @@ class BenchmarkRunner:
             average_speed_s_per_page=avg_speed,
             peak_ram_mb=round(get_current_ram_mb(), 2),
             expectation_failures=sum(1 for r in results.values() if r.expectation_mismatches),
+            missing_models=missing_models,
         )
 
         return report

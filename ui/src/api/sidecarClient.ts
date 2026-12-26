@@ -63,6 +63,8 @@ export function mapBlock(b: any, idx: number): DocumentBlock {
     indent_level: b.indent_level ?? 0,
     role: b.role ?? null,
     styles: Array.isArray(b.styles) ? b.styles : [],
+    language: b.language || undefined,
+    text_direction: b.text_direction === 'rtl' || b.text_direction === 'ltr' ? b.text_direction : undefined,
   };
 }
 

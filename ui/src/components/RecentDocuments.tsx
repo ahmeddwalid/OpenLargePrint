@@ -101,7 +101,6 @@ export const RecentDocuments: React.FC<RecentDocumentsProps> = ({
                   </div>
                   <div
                     style={{
-                      fontSize: '0.8125rem',
                       color: 'var(--text-secondary)',
                       marginTop: '4px',
                       fontFamily: 'Consolas, monospace',
@@ -110,7 +109,7 @@ export const RecentDocuments: React.FC<RecentDocumentsProps> = ({
                   >
                     {item.outputPath}
                   </div>
-                  <div style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                  <div style={{ color: 'var(--text-secondary)', marginTop: '2px' }}>
                     {item.dateFormatted} • {item.textSize} • {item.format.toUpperCase()}
                   </div>
                 </div>
@@ -159,7 +158,6 @@ export const RecentDocuments: React.FC<RecentDocumentsProps> = ({
                 background: 'none',
                 border: 'none',
                 color: 'var(--text-secondary)',
-                fontSize: '0.875rem',
                 cursor: 'pointer',
                 textDecoration: 'underline',
                 minHeight: '48px',

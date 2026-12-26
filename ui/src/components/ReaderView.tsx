@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppTheme, DocumentBlock, DocumentIR, InlineStyle } from '../types';
+import { APP_THEMES, AppTheme, DocumentBlock, DocumentIR, InlineStyle } from '../types';
 import { sidecar } from '../api/sidecarClient';
 import { useI18n } from '../i18n/i18n';
 
@@ -96,6 +96,15 @@ const RichText: React.FC<{
   return <>{pieces}</>;
 };
 
+/**
+ * A block's own language and direction, so Arabic text reads right to left in an
+ * English interface and English text left to right in an Arabic one (LANG-001,
+ * A11Y-005). Blocks saved before direction was kept fall back to the browser's guess.
+ */
+function textAttrs(block: DocumentBlock): { dir: 'ltr' | 'rtl' | 'auto'; lang?: string } {
+  return { dir: block.text_direction ?? 'auto', lang: block.language || undefined };
+}
+
 /** Plain-language note under a block that needs checking against the original. */
 const BlockNote: React.FC<{ block: DocumentBlock }> = ({ block }) => {
   const warning = block.warnings?.[0];
@@ -112,30 +121,21 @@ const HeadingBlock: React.FC<{
   searchQuery?: string;
   isActiveMatch?: boolean;
   styles?: InlineStyle[];
-}> = ({ id, level = 1, fontSize, text = '', className, searchQuery = '', isActiveMatch = false, styles }) => {
+  textProps?: ReturnType<typeof textAttrs>;
+}> = ({ id, level = 1, fontSize, text = '', className, searchQuery = '', isActiveMatch = false, styles, textProps }) => {
   const boundedLevel = Math.min(6, Math.max(1, level));
+  const Tag = `h${boundedLevel}` as 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
   const style: React.CSSProperties = {
     marginTop: '1.2em',
     marginBottom: '0.6em',
     fontSize: `${fontSize / 12 * (boundedLevel === 1 ? 1.4 : 1.2)}rem`,
     fontWeight: 700,
   };
-  const content = <RichText text={text} styles={styles} searchQuery={searchQuery} isActiveMatch={isActiveMatch} />;
-
-  switch (boundedLevel) {
-    case 1:
-      return <h1 id={id} tabIndex={-1} className={className} style={style}>{content}</h1>;
-    case 2:
-      return <h2 id={id} tabIndex={-1} className={className} style={style}>{content}</h2>;
-    case 3:
-      return <h3 id={id} tabIndex={-1} className={className} style={style}>{content}</h3>;
-    case 4:
-      return <h4 id={id} tabIndex={-1} className={className} style={style}>{content}</h4>;
-    case 5:
-      return <h5 id={id} tabIndex={-1} className={className} style={style}>{content}</h5>;
-    default:
-      return <h6 id={id} tabIndex={-1} className={className} style={style}>{content}</h6>;
-  }
+  return (
+    <Tag id={id} tabIndex={-1} className={className} style={style} {...textProps}>
+      <RichText text={text} styles={styles} searchQuery={searchQuery} isActiveMatch={isActiveMatch} />
+    </Tag>
+  );
 };
 
 export const ReaderView: React.FC<ReaderViewProps> = ({
@@ -268,6 +268,18 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     speakingIndexRef.current = -1;
   }, []);
 
+  // Read aloud needs an installed voice. The list can fill in after the page
+  // loads, and WebKitGTK on many Linux systems has none at all.
+  const [hasVoices, setHasVoices] = useState(false);
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const synth = window.speechSynthesis;
+    const update = () => setHasVoices(synth.getVoices().length > 0);
+    update();
+    synth.addEventListener('voiceschanged', update);
+    return () => synth.removeEventListener('voiceschanged', update);
+  }, []);
+
   const speakBlockAtIndex = useCallback((index: number) => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
       return;
@@ -373,7 +385,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             border: '1px solid var(--success-border)',
             borderRadius: 'var(--radius-md)',
             color: 'var(--success-text)',
-            fontSize: '0.9375rem',
             marginBottom: '8px',
           }}
         >
@@ -382,7 +393,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             <span
               style={{
                 fontFamily: 'Consolas, monospace',
-                fontSize: '0.8125rem',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
@@ -398,7 +408,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               type="button"
               className="primary-btn"
               onClick={() => sidecar.openPathInSystem(exportedFilePath)}
-              style={{ minHeight: '48px', padding: '6px 14px', fontSize: '0.875rem' }}
+              style={{ minHeight: '48px', padding: '6px 14px' }}
             >
               {t('file.open_file')}
             </button>
@@ -406,7 +416,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               type="button"
               className="secondary-btn"
               onClick={() => sidecar.revealInFolder(exportedFilePath)}
-              style={{ minHeight: '48px', padding: '6px 14px', fontSize: '0.875rem' }}
+              style={{ minHeight: '48px', padding: '6px 14px' }}
             >
               {t('file.show_in_folder')}
             </button>
@@ -482,7 +492,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         </button>
 
         {/* Text-to-Speech (TTS) narration controls */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+        <div style={{ display: hasVoices ? 'flex' : 'none', alignItems: 'center', gap: '6px' }}>
           <button
             type="button"
             className="secondary-btn"
@@ -543,7 +553,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
         {/* Text Size Adjustment */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span style={{ fontWeight: 600, fontSize: '0.9375rem' }}>{t('reader.text_size')}</span>
+          <span style={{ fontWeight: 600 }}>{t('reader.text_size')}</span>
           <button
             type="button"
             className="secondary-btn"
@@ -569,7 +579,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
         {/* Font Family Selection */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <label htmlFor="reader-font-select" style={{ fontWeight: 600, fontSize: '0.9375rem' }}>
+          <label htmlFor="reader-font-select" style={{ fontWeight: 600 }}>
             {t('reader.font_label')}
           </label>
           <select
@@ -594,7 +604,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
         {/* Spacing Selection */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <label htmlFor="line-spacing-select" style={{ fontWeight: 600, fontSize: '0.9375rem' }}>
+          <label htmlFor="line-spacing-select" style={{ fontWeight: 600 }}>
             {t('reader.spacing_label')}
           </label>
           <select
@@ -619,7 +629,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
         {/* Reading Width Selection */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <label htmlFor="reading-width-select" style={{ fontWeight: 600, fontSize: '0.9375rem' }}>
+          <label htmlFor="reading-width-select" style={{ fontWeight: 600 }}>
             {t('reader.width_label')}
           </label>
           <select
@@ -645,7 +655,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
         {/* Theme Selection */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <label htmlFor="theme-select" style={{ fontWeight: 600, fontSize: '0.9375rem' }}>
+          <label htmlFor="theme-select" style={{ fontWeight: 600 }}>
             {t('theme.label')}
           </label>
           <select
@@ -661,10 +671,9 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               borderRadius: 'var(--radius-sm)',
             }}
           >
-            <option value="sepia">{t('theme.sepia')}</option>
-            <option value="light">{t('theme.light')}</option>
-            <option value="dark">{t('theme.dark')}</option>
-            <option value="auto">{t('theme.auto')}</option>
+            {APP_THEMES.map((value) => (
+              <option key={value} value={value}>{t(`theme.${value}`)}</option>
+            ))}
           </select>
         </div>
 
@@ -712,7 +721,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
         {pages.length > 1 && (
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <label htmlFor="page-jump-select" style={{ fontWeight: 600, fontSize: '0.9375rem' }}>
+            <label htmlFor="page-jump-select" style={{ fontWeight: 600 }}>
               {t('reader.page_label')}
             </label>
             <select
@@ -848,7 +857,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 className="secondary-btn"
                 onClick={() => setShowOutline(false)}
                 aria-label="Close contents"
-                style={{ minHeight: '36px', padding: '2px 8px', fontSize: '0.8125rem' }}
+                style={{ minHeight: '48px', minWidth: '48px', padding: '2px 8px' }}
               >
                 ✕
               </button>
@@ -865,9 +874,10 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                       type="button"
                       className="reader-outline-item-btn"
                       onClick={() => handleJumpToOutline(item.id, item.source_page)}
-                      style={{ paddingLeft: indent }}
+                      style={{ paddingInlineStart: indent }}
                     >
                       <span
+                        {...textAttrs(item)}
                         style={{
                           fontWeight: isHeading && level <= 2 ? 700 : 400,
                           overflow: 'hidden',
@@ -879,7 +889,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                         {item.text || `Page ${item.source_page}`}
                       </span>
                       {item.source_page && (
-                        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                        <span style={{ color: 'var(--text-muted)' }}>
                           p.{item.source_page}
                         </span>
                       )}
@@ -920,6 +930,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   className={speakingClass}
                   searchQuery={searchQuery}
                   isActiveMatch={isSearchMatch}
+                  textProps={textAttrs(block)}
                 />
               );
             }
@@ -931,6 +942,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   id={block.id}
                   tabIndex={-1}
                   className={speakingClass}
+                  {...textAttrs(block)}
                   style={{
                     overflowX: 'auto',
                     margin: '1.5em 0',
@@ -942,7 +954,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                     {block.caption && (
                       <caption
                         style={{
-                          textAlign: 'left',
+                          textAlign: 'start',
                           padding: '8px',
                           fontWeight: 700,
                           backgroundColor: 'var(--bg-surface-raised)',
@@ -970,8 +982,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                                 key={cIdx}
                                 style={{
                                   padding: '12px 16px',
-                                  textAlign: 'left',
-                                  borderRight: '1px solid var(--border-color)',
+                                  textAlign: 'start',
+                                  borderInlineEnd: '1px solid var(--border-color)',
                                   fontWeight: 700,
                                 }}
                               >
@@ -986,8 +998,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                                 key={cIdx}
                                 style={{
                                   padding: '12px 16px',
-                                  textAlign: 'left',
-                                  borderRight: '1px solid var(--border-color)',
+                                  textAlign: 'start',
+                                  borderInlineEnd: '1px solid var(--border-color)',
                                   fontWeight: 400,
                                 }}
                               >
@@ -1059,6 +1071,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   />
                   {block.caption && (
                     <figcaption
+                      {...textAttrs(block)}
                       style={{
                         fontSize: '0.85em',
                         fontStyle: 'italic',
@@ -1087,6 +1100,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   tabIndex={-1}
                   role="doc-footnote"
                   className={speakingClass}
+                  {...textAttrs(block)}
                   style={{
                     fontSize: '0.85em',
                     fontStyle: 'italic',
@@ -1115,6 +1129,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   id={block.id}
                   tabIndex={-1}
                   className={[block.role === 'page_note' ? 'reader-note' : 'reader-aside', speakingClass].filter(Boolean).join(' ')}
+                  {...textAttrs(block)}
                 >
                   <RichText
                     text={block.text || ''}
@@ -1134,6 +1149,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   id={block.id}
                   tabIndex={-1}
                   className={speakingClass}
+                  {...textAttrs(block)}
                   style={{
                     fontStyle: 'italic',
                     fontSize: '0.9em',
@@ -1160,9 +1176,10 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   id={block.id}
                   tabIndex={-1}
                   className={speakingClass}
+                  {...textAttrs(block)}
                   style={{
-                    borderLeft: '4px solid var(--border-color)',
-                    paddingLeft: '16px',
+                    borderInlineStart: '4px solid var(--border-color)',
+                    paddingInlineStart: '16px',
                     margin: '1em 0',
                     fontStyle: 'italic',
                     color: 'var(--text-muted)',
@@ -1190,6 +1207,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   id={block.id}
                   tabIndex={-1}
                   className={['reader-item', block.role === 'dialogue' ? 'dialogue' : '', speakingClass].filter(Boolean).join(' ')}
+                  {...textAttrs(block)}
                   style={{ marginInlineStart: `${Math.min(4, block.indent_level || 0) * 1.6}em` }}
                 >
                   <span className="reader-item-marker">{marker ?? ''}</span>
@@ -1213,6 +1231,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 id={block.id}
                 tabIndex={-1}
                 className={speakingClass}
+                {...textAttrs(block)}
                 style={{ marginBottom: '1em', whiteSpace: 'pre-line' }}
               >
                 <RichText

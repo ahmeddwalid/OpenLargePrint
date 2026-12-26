@@ -1,17 +1,23 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AppTheme } from '../types';
+import { APP_THEMES, AppTheme } from '../types';
 import { Locale, useI18n } from '../i18n/i18n';
+import { INTERFACE_SIZES, InterfaceSize } from '../api/interfaceSize';
 import { CURRENT_VERSION, checkForUpdates, isAutoUpdateEnabled, setAutoUpdateEnabled } from '../api/update-checker';
 
 interface SettingsMenuProps {
   theme: AppTheme;
   onThemeChange: (theme: AppTheme) => void;
+  interfaceSize: InterfaceSize;
+  onInterfaceSizeChange: (size: InterfaceSize) => void;
 }
 
-const THEMES: AppTheme[] = ['sepia', 'light', 'dark', 'auto'];
-
 /** Appearance, language and updates: set once, so they live behind one button in the header. */
-export const SettingsMenu: React.FC<SettingsMenuProps> = ({ theme, onThemeChange }) => {
+export const SettingsMenu: React.FC<SettingsMenuProps> = ({
+  theme,
+  onThemeChange,
+  interfaceSize,
+  onInterfaceSizeChange,
+}) => {
   const { t, locale, setLocale } = useI18n();
   const [open, setOpen] = useState(false);
   const [autoUpdate, setAutoUpdate] = useState<boolean>(() => isAutoUpdateEnabled());
@@ -77,10 +83,25 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ theme, onThemeChange
               value={theme}
               onChange={(e) => onThemeChange(e.target.value as AppTheme)}
             >
-              {THEMES.map((value) => (
+              {APP_THEMES.map((value) => (
                 <option key={value} value={value}>{t(`theme.${value}`)}</option>
               ))}
             </select>
+          </div>
+          <div className="field">
+            <label htmlFor="interface-size-select" className="field-label">{t('settings.interface_size')}</label>
+            <select
+              id="interface-size-select"
+              className="field-input"
+              value={interfaceSize}
+              onChange={(e) => onInterfaceSizeChange(Number(e.target.value) as InterfaceSize)}
+              aria-describedby="interface-size-help"
+            >
+              {INTERFACE_SIZES.map((value) => (
+                <option key={value} value={value}>{`${Math.round(value * 100)}%`}</option>
+              ))}
+            </select>
+            <span id="interface-size-help" className="field-help">{t('settings.interface_size_help')}</span>
           </div>
           <div className="field">
             <label htmlFor="global-lang-select" className="field-label">{t('lang.label')}</label>

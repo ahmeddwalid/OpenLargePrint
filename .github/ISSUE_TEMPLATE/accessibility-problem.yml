@@ -1,0 +1,28 @@
+name: Hard to see or use
+description: A screen, control or message is hard to read, reach or understand.
+labels: [accessibility]
+body:
+  - type: markdown
+    attributes:
+      value: You can write in Arabic or English.
+  - type: textarea
+    id: what
+    attributes:
+      label: What was hard
+      description: Which screen, and what you were trying to do.
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: How you use your computer
+      description: >
+        For example: screen magnifier and its zoom level, screen reader (NVDA,
+        Narrator, Orca), Windows high-contrast mode, keyboard only, text size.
+  - type: input
+    id: version
+    attributes:
+      label: OpenLargePrint version and system
+      placeholder: 0.6.0 on Windows 11
+    validations:
+      required: true

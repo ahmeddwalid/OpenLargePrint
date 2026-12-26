@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ReaderView } from '../components/ReaderView';
@@ -167,7 +167,10 @@ describe('ReaderView', () => {
     expect(screen.getByText(/2 of 2/i)).toBeInTheDocument();
   });
 
-  it('exposes local text-to-speech controls (OUT-002, A11Y-002)', async () => {
+  it('offers read aloud only when the system has a voice (OUT-002, A11Y-002)', async () => {
+    let voices: { lang: string }[] = [];
+    const synth = Object.assign(new EventTarget(), { getVoices: () => voices, cancel: vi.fn() });
+    vi.stubGlobal('speechSynthesis', synth);
     render(
       <ReaderView
         documentIR={docIR}
@@ -178,9 +181,15 @@ describe('ReaderView', () => {
         onExport={vi.fn()}
       />
     );
+    expect(screen.queryByRole('button', { name: /read aloud/i })).toBeNull();
 
-    const ttsBtn = screen.getByRole('button', { name: /read aloud/i });
-    expect(ttsBtn).toBeInTheDocument();
+    // Browsers often fill the voice list in after the page has loaded.
+    voices = [{ lang: 'en-US' }];
+    act(() => {
+      synth.dispatchEvent(new Event('voiceschanged'));
+    });
+    expect(screen.getByRole('button', { name: /read aloud/i })).toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 
   it('renders source markers, emphasis, blanks, notes and picture text like the exports (IR 1.1)', () => {
@@ -215,5 +224,36 @@ describe('ReaderView', () => {
     expect(container.querySelector('#a')).toHaveClass('reader-aside');
     expect(screen.getByText('In the picture:')).toBeInTheDocument();
     expect(screen.getByText(/compare with the original page/i)).toBeInTheDocument();
+  });
+});
+
+describe('ReaderView text direction (LANG-001, A11Y-005)', () => {
+  const mixedIR: DocumentIR = {
+    schema_version: '1.1.0',
+    source_file: 'law.pdf',
+    source_mime: 'application/pdf',
+    page_count: 1,
+    blocks: [
+      { id: 'h', block_type: 'heading', heading_level: 1, text: 'الباب الأول', source_page: 1, language: 'ar', text_direction: 'rtl' },
+      { id: 'p', block_type: 'paragraph', text: 'يخضع هذا العقد لأحكام القانون المدني.', source_page: 1, language: 'ar', text_direction: 'rtl' },
+      { id: 'e', block_type: 'paragraph', text: 'Civil Code, article 147.', source_page: 1, language: 'en', text_direction: 'ltr' },
+      { id: 't', block_type: 'table', table_data: [['المادة', 'النص'], ['147', 'العقد شريعة المتعاقدين']], source_page: 1, language: 'ar', text_direction: 'rtl' },
+      { id: 'old', block_type: 'paragraph', text: 'Saved before direction was kept.', source_page: 1 },
+    ],
+  };
+
+  it('gives every block its own direction and language', () => {
+    const { container } = render(
+      <ReaderView documentIR={mixedIR} initialSize={20} currentTheme="light" onThemeChange={vi.fn()} onBack={vi.fn()} onExport={vi.fn()} />
+    );
+    expect(screen.getByRole('heading', { name: 'الباب الأول' })).toHaveAttribute('dir', 'rtl');
+    const arabic = screen.getByText('يخضع هذا العقد لأحكام القانون المدني.').closest('p');
+    expect(arabic).toHaveAttribute('dir', 'rtl');
+    expect(arabic).toHaveAttribute('lang', 'ar');
+    expect(screen.getByText('Civil Code, article 147.').closest('p')).toHaveAttribute('dir', 'ltr');
+    expect(screen.getByText('Saved before direction was kept.').closest('p')).toHaveAttribute('dir', 'auto');
+    const table = container.querySelector('#t');
+    expect(table).toHaveAttribute('dir', 'rtl');
+    table!.querySelectorAll('th, td').forEach((cell) => expect((cell as HTMLElement).style.textAlign).toBe('start'));
   });
 });
