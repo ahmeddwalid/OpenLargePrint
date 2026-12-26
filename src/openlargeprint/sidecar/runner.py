@@ -65,6 +65,8 @@ class SidecarRunner:
         self._job_inputs: Dict[str, str] = {}
         # Last built DocumentIR per job, so re-exports never re-extract or re-OCR (OUT-002).
         self._ir_stores: Dict[str, DocumentIR] = {}
+        # Jobs whose books are still held, oldest first (see _hold_job).
+        self._held_jobs: List[str] = []
         self._orchestrator = PipelineOrchestrator()
         self._output_lock = threading.Lock()
 
@@ -212,6 +214,20 @@ class SidecarRunner:
             )
         )
 
+    def _hold_job(self, job_id: str) -> None:
+        """Keep the books of this job and the one before it, and forget older ones.
+
+        The shell only ever works on its current job; the previous one is kept so
+        a conversion started over a running one cannot lose its book midway. A
+        long book's IR and review previews are large, so a session that converts
+        many books would otherwise keep all of them in memory.
+        """
+        self._held_jobs = [j for j in self._held_jobs if j != job_id] + [job_id]
+        for old in self._held_jobs[:-2]:
+            for store in (self._ir_stores, self._review_stores, self._job_inputs, self._cancel_flags):
+                store.pop(old, None)
+        self._held_jobs = self._held_jobs[-2:]
+
     def _handle_convert(self, data: dict, job_id: str) -> None:
         """Run document conversion with per-page progress and checkpointing (UI-002, UI-003)."""
         input_path = Path(data.get("file_path", "")).resolve()
@@ -226,6 +242,7 @@ class SidecarRunner:
             self.emit_event(CancelledEvent(job_id=job_id))
             return
         self._cancel_flags[job_id] = False
+        self._hold_job(job_id)
         self._review_stores[job_id] = []
         self._job_inputs[job_id] = str(input_path)
 
@@ -507,11 +524,15 @@ class SidecarRunner:
         )
 
     def _handle_retry_page(self, data: dict) -> None:
-        """Retry a flagged page using Maximum Accuracy OCR (UI-004)."""
+        """Recognise a flagged page again at maximum accuracy and keep the result (UI-004).
+
+        The new blocks replace that page in the retained DocumentIR, so the Reader
+        and every later export use them, and the page's review items are rebuilt
+        from the new blocks.
+        """
         job_id = data.get("job_id", "")
         page_num = int(data.get("page_number", 1))
 
-        flagged = self._review_stores.get(job_id, [])
         input_path = self._job_inputs.get(job_id, "")
         if not input_path or not Path(input_path).is_file():
             self.emit_event(ErrorEvent(job_id=job_id, message="The original document is unavailable. Reopen it to retry this page.", code="FILE_NOT_FOUND"))
@@ -523,26 +544,46 @@ class SidecarRunner:
         except Exception as error:
             self._handle_error(error, job_id)
             return
-        blocks = [b for b in retried.blocks if b.type != BlockType.PAGE_MARKER]
-        warnings = [warning for block in blocks for warning in block.warnings]
-        for item in flagged:
-            if item.page_number == page_num:
-                item.reason = "; ".join(warnings) if warnings else "Page processed again. Compare it with the original before accepting."
-                item.confidence = min((b.confidence for b in blocks), default=0.0)
-                item.converted_text = "\n\n".join(b.text for b in blocks if b.text)
-                break
 
-        summary = (
-            f"{len(flagged)} pages may need review"
-            if flagged
-            else "All pages converted cleanly"
-        )
+        document = self._ir_stores.get(job_id)
+        if document is not None:
+            self._ir_stores[job_id] = _replace_page(document, retried, page_num)
+
+        page_items = [
+            FlaggedPageReview(
+                page_number=page_num,
+                block_id=block.id,
+                reason="; ".join(block.warnings) or "Page recognised again. Compare it with the original before accepting.",
+                converted_text=block.text,
+                confidence=block.confidence,
+            )
+            for block in retried.blocks
+            if block.type != BlockType.PAGE_MARKER and block.text
+        ] or [
+            FlaggedPageReview(
+                page_number=page_num,
+                reason="No text was found on this page when it was recognised again. The original page is kept.",
+                converted_text="",
+                confidence=0.0,
+                can_retry=False,
+            )
+        ]
+        flagged = self._review_stores.get(job_id, [])
+        first = next((i for i, item in enumerate(flagged) if item.page_number == page_num), len(flagged))
+        others = [item for item in flagged if item.page_number != page_num]
+        flagged = others[:first] + page_items + others[first:]
+        self._review_stores[job_id] = flagged
+
+        from openlargeprint.ir.serialization import document_to_ui_dict
+
         self.emit_event(
             ReviewDataEvent(
                 job_id=job_id,
                 total_flagged=len(flagged),
                 flagged_pages=flagged,
-                summary_message=summary,
+                summary_message=f"{len(flagged)} pages may need review",
+                page_number=page_num,
+                page_blocks=document_to_ui_dict(retried)["blocks"],
             )
         )
 
@@ -580,3 +621,16 @@ class SidecarRunner:
                 code=code,
             )
         )
+
+
+def _replace_page(document: DocumentIR, retried: DocumentIR, page_number: int) -> DocumentIR:
+    """Return ``document`` with every block of ``page_number`` swapped for ``retried``'s."""
+    first = next((i for i, block in enumerate(document.blocks) if block.source_page == page_number), None)
+    kept = [block for block in document.blocks if block.source_page != page_number]
+    if first is None:
+        first = next((i for i, block in enumerate(kept) if block.source_page > page_number), len(kept))
+    new_pages = {page.page_number: page for page in retried.pages}
+    return document.model_copy(update={
+        "blocks": kept[:first] + list(retried.blocks) + kept[first:],
+        "pages": [new_pages.get(page.page_number, page) for page in document.pages],
+    })
