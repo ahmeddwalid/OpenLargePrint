@@ -26,6 +26,61 @@ const BACKEND_BLOCK_TYPE_MAP: Record<string, DocumentBlock['block_type']> = {
   aside: 'aside',
 };
 
+/** Map one engine block (snake_case DocumentIR) to the UI's block shape. */
+export function mapBlock(b: any, idx: number): DocumentBlock {
+  const backendType = b.type || b.block_type || 'paragraph';
+  const blockType = BACKEND_BLOCK_TYPE_MAP[backendType] || 'paragraph';
+  let tableData: string[][] | undefined = undefined;
+  if (b.table_structure && b.table_structure.rows) {
+    tableData = b.table_structure.rows.map((row: any[]) =>
+      row.map((cell: any) => (typeof cell === 'string' ? cell : cell.text || ''))
+    );
+  }
+  const asset = b.image_asset
+    ? {
+        asset_id: b.image_asset.asset_id,
+        file_path: b.image_asset.file_path,
+        data_url: b.image_asset.data_url,
+        mime_type: b.image_asset.mime_type,
+        width: b.image_asset.width,
+        height: b.image_asset.height,
+        alt_text: b.image_asset.alt_text,
+      }
+    : undefined;
+  return {
+    id: b.id || `b-${idx + 1}`,
+    block_type: blockType,
+    text: b.text ?? '',
+    source_page: b.source_page,
+    heading_level: b.level ?? b.heading_level ?? 1,
+    table_data: tableData || b.table_data,
+    caption: b.caption || b.table_structure?.caption,
+    image_asset: asset,
+    warnings: b.warnings || [],
+    reading_order_index: b.reading_order_index,
+    confidence: b.confidence,
+    list_marker: b.list_marker ?? null,
+    indent_level: b.indent_level ?? 0,
+    role: b.role ?? null,
+    styles: Array.isArray(b.styles) ? b.styles : [],
+    language: b.language || undefined,
+    text_direction: b.text_direction === 'rtl' || b.text_direction === 'ltr' ? b.text_direction : undefined,
+  };
+}
+
+function mapReviewItems(raw: any[], previews: Record<string, string> | undefined, prefix: string): ReviewItem[] {
+  return raw.map((r: any, idx: number) => ({
+    id: `${prefix}-${idx + 1}`,
+    source_page: r.page_number,
+    block_id: r.block_id || undefined,
+    reason: r.reason || 'Flagged for optical review',
+    original_snippet: '',
+    original_preview: previews?.[r.page_number],
+    converted_text: r.converted_text || '',
+    status: 'pending' as const,
+  }));
+}
+
 export interface SidecarCallbacks {
   onProgress: (progress: ProgressInfo) => void;
   onCheckpoint?: (page: number, blocksCount: number) => void;
@@ -235,46 +290,7 @@ export class SidecarClient {
           let docIR: DocumentIR;
           if (p.document_ir && p.document_ir.blocks) {
             const rawBlocks = p.document_ir.blocks || [];
-            const mappedBlocks: DocumentBlock[] = rawBlocks.map((b: any, idx: number) => {
-              const backendType = b.type || b.block_type || 'paragraph';
-              const blockType = BACKEND_BLOCK_TYPE_MAP[backendType] || 'paragraph';
-              let tableData: string[][] | undefined = undefined;
-              if (b.table_structure && b.table_structure.rows) {
-                tableData = b.table_structure.rows.map((row: any[]) =>
-                  row.map((cell: any) => (typeof cell === 'string' ? cell : cell.text || ''))
-                );
-              }
-              const asset = b.image_asset
-                ? {
-                    asset_id: b.image_asset.asset_id,
-                    file_path: b.image_asset.file_path,
-                    data_url: b.image_asset.data_url,
-                    mime_type: b.image_asset.mime_type,
-                    width: b.image_asset.width,
-                    height: b.image_asset.height,
-                    alt_text: b.image_asset.alt_text,
-                  }
-                : undefined;
-              return {
-                id: b.id || `b-${idx + 1}`,
-                block_type: blockType,
-                text: b.text ?? '',
-                source_page: b.source_page,
-                heading_level: b.level ?? b.heading_level ?? 1,
-                table_data: tableData || b.table_data,
-                caption: b.caption || b.table_structure?.caption,
-                image_asset: asset,
-                warnings: b.warnings || [],
-                reading_order_index: b.reading_order_index,
-                confidence: b.confidence,
-                list_marker: b.list_marker ?? null,
-                indent_level: b.indent_level ?? 0,
-                role: b.role ?? null,
-                styles: Array.isArray(b.styles) ? b.styles : [],
-                language: b.language || undefined,
-                text_direction: b.text_direction === 'rtl' || b.text_direction === 'ltr' ? b.text_direction : undefined,
-              };
-            });
+            const mappedBlocks: DocumentBlock[] = rawBlocks.map(mapBlock);
 
             docIR = {
               schema_version: p.document_ir.schema_version || '1.0.0',
@@ -293,16 +309,7 @@ export class SidecarClient {
             return;
           }
 
-          const reviewItems: ReviewItem[] = (p.review_items || []).map((r: any, idx: number) => ({
-            id: `rev-${idx + 1}`,
-            source_page: r.page_number,
-            block_id: r.block_id || undefined,
-            reason: r.reason || 'Flagged for optical review',
-            original_snippet: '',
-            original_preview: p.review_previews?.[r.page_number],
-            converted_text: r.converted_text || '',
-            status: 'pending' as const,
-          }));
+          const reviewItems = mapReviewItems(p.review_items || [], p.review_previews, 'rev');
 
           callbacks.onSuccess({
             outputPath: p.output_path,
@@ -390,34 +397,29 @@ export class SidecarClient {
     }
   }
 
-  public async retryPage(
-    page: number,
-    maxAccuracy: boolean
-  ): Promise<{ text: string; reason?: string; confidence?: number } | null> {
-    const win = typeof window !== 'undefined' ? (window as unknown as Record<string, any>) : undefined;
-    if (!win?.__TAURI__?.core?.invoke) {
-      return null;
+  /**
+   * Recognise one page of the loaded document again at maximum accuracy (UI-004).
+   *
+   * The engine keeps the new page in its copy of the document, so later exports
+   * use it. Returns that page's new blocks and review items; throws with the
+   * engine's plain-language message when the page could not be recognised again.
+   */
+  public async retryPage(page: number): Promise<{ blocks: DocumentBlock[]; items: ReviewItem[] }> {
+    const t = getTauri();
+    if (!t?.invoke) {
+      throw new Error('Recognising a page again requires the OpenLargePrint desktop app.');
     }
+    let res: any;
     try {
-      const res = await win.__TAURI__.core.invoke('retry_page', {
-        jobId: 'active',
-        pageNumber: page,
-        maxAccuracy,
-      });
-      const flagged = (res && res.flagged_pages) || [];
-      const match =
-        flagged.find((f: any) => f.page_number === page) || flagged[0];
-      if (match) {
-        return {
-          text: match.converted_text || '',
-          reason: match.reason,
-          confidence: match.confidence,
-        };
-      }
-    } catch (e) {
-      console.error('Tauri retry_page failed:', e);
+      res = await t.invoke('retry_page', { pageNumber: page });
+    } catch (err: any) {
+      throw new Error(typeof err === 'string' ? err : err?.message || 'The page could not be recognised again.');
     }
-    return null;
+    const items = (res?.flagged_pages || []).filter((f: any) => f.page_number === page);
+    return {
+      blocks: (res?.page_blocks || []).map(mapBlock),
+      items: mapReviewItems(items, undefined, `rev-p${page}-${Date.now()}`),
+    };
   }
 }
 

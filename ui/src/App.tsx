@@ -104,6 +104,12 @@ export const App: React.FC = () => {
   const [reviewItems, setReviewItems] = useState<ReviewItem[]>([]);
   const [documentIR, setDocumentIR] = useState<DocumentIR | null>(null);
   const [exportedFilePath, setExportedFilePath] = useState<string | null>(null);
+  // Review changes since the file was last saved: corrected text by block id,
+  // and whether a page was recognised again (UI-004).
+  const [textEdits, setTextEdits] = useState<Record<string, string>>({});
+  const [reviewUnsaved, setReviewUnsaved] = useState<boolean>(false);
+  const [convertedWith, setConvertedWith] = useState<ConversionSettings | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [recentDocs, setRecentDocs] = useState<RecentDocumentItem[]>([]);
 
   // Load recent documents on startup
@@ -173,6 +179,7 @@ export const App: React.FC = () => {
     if (!selectedFile) return;
 
     setErrorMessage(null);
+    setStatusMessage(null);
     setViewMode('progress');
     setProgress({
       currentPage: 0,
@@ -210,6 +217,10 @@ export const App: React.FC = () => {
       onSuccess: (result) => {
         setDocumentIR(result.documentIR);
         setExportedFilePath(result.outputPath);
+        setTextEdits({});
+        setReviewUnsaved(false);
+        setStatusMessage(null);
+        setConvertedWith(settings);
 
         // Record in recent documents shelf (UI-001)
         const newItem: RecentDocumentItem = {
@@ -259,73 +270,109 @@ export const App: React.FC = () => {
     },
   });
 
+  /** Apply a corrected text to its block in the Reader and in the next save. */
+  const applyEdit = (itemId: string, editedText: string | undefined) => {
+    const blockId = reviewItems.find((i) => i.id === itemId)?.block_id;
+    const block = blockId ? documentIR?.blocks.find((b) => b.id === blockId) : undefined;
+    if (!block || editedText === undefined || editedText === block.text) {
+      return;
+    }
+    setDocumentIR((prev) =>
+      prev && { ...prev, blocks: prev.blocks.map((b) => (b.id === block.id ? { ...b, text: editedText } : b)) }
+    );
+    setTextEdits((prev) => ({ ...prev, [block.id]: editedText }));
+    setReviewUnsaved(true);
+  };
+
   const handleAcceptReviewItem = (itemId: string, editedText?: string) => {
     setReviewItems((prev) =>
-      prev.map((item) => {
-        if (item.id === itemId) {
-          return {
-            ...item,
-            status: 'accepted',
-            converted_text: editedText !== undefined ? editedText : item.converted_text,
-          };
-        }
-        return item;
-      })
+      prev.map((item) =>
+        item.id === itemId
+          ? { ...item, status: 'accepted', converted_text: editedText ?? item.converted_text }
+          : item
+      )
     );
+    applyEdit(itemId, editedText);
+  };
 
-    // Update the block in DocumentIR if edited
-    if (documentIR && editedText !== undefined) {
-      const item = reviewItems.find((i) => i.id === itemId);
-      if (item && item.block_id) {
-        setDocumentIR({
-          ...documentIR,
-          blocks: documentIR.blocks.map((b) =>
-            b.id === item.block_id ? { ...b, text: editedText } : b
-          ),
-        });
-      }
+  /** Write the reviewed document over the file saved at conversion (UI-004). */
+  const saveReviewedFile = async (edits: Record<string, string>) => {
+    if (!selectedFile || !convertedWith || convertedWith.outputFormat === 'searchable_pdf') {
+      return;
     }
+    setStatusMessage(t('review.saving'));
+    const targetDocPath = (selectedFile as any)?.nativePath || selectedFile.name;
+    // The engine's document already holds only the converted pages.
+    const handled = await sidecar.exportFromIR(
+      targetDocPath,
+      { ...convertedWith, pageRange: '', textEdits: edits },
+      {
+        onError: (err) => {
+          setStatusMessage(null);
+          setErrorMessage(t('review.save_failed', { reason: err }));
+        },
+        onSuccess: (result) => {
+          setExportedFilePath(result.outputPath);
+          setReviewUnsaved(false);
+          setStatusMessage(t('review.saved'));
+        },
+      }
+    );
+    if (!handled) {
+      setStatusMessage(null);
+    }
+  };
+
+  // Leaving review saves the file once the last accepted edit is in state.
+  const [leftReview, setLeftReview] = useState<boolean>(false);
+  useEffect(() => {
+    if (!leftReview) return;
+    setLeftReview(false);
+    if (reviewUnsaved) {
+      void saveReviewedFile(textEdits);
+    }
+  }, [leftReview, reviewUnsaved, textEdits]);
+
+  const leaveReview = () => {
+    setViewMode('reader');
+    setLeftReview(true);
   };
 
   const handleAcceptAllReviewItems = (currentId?: string, currentEditedText?: string) => {
     setReviewItems((prev) =>
-      prev.map((item) => {
-        if (item.id === currentId && currentEditedText !== undefined) {
-          return {
-            ...item,
-            status: 'accepted',
-            converted_text: currentEditedText,
-          };
-        }
-        return {
-          ...item,
-          status: 'accepted',
-        };
-      })
+      prev.map((item) =>
+        item.id === currentId && currentEditedText !== undefined
+          ? { ...item, status: 'accepted', converted_text: currentEditedText }
+          : { ...item, status: 'accepted' }
+      )
     );
-
-    if (documentIR && currentId && currentEditedText !== undefined) {
-      const item = reviewItems.find((i) => i.id === currentId);
-      if (item && item.block_id) {
-        setDocumentIR({
-          ...documentIR,
-          blocks: documentIR.blocks.map((b) =>
-            b.id === item.block_id ? { ...b, text: currentEditedText } : b
-          ),
-        });
-      }
+    if (currentId) {
+      applyEdit(currentId, currentEditedText);
     }
-
-    setViewMode('reader');
+    leaveReview();
   };
 
-  const handleRetryReviewItem = async (item: ReviewItem): Promise<string | null> => {
-    const updated = await sidecar.retryPage(item.source_page, false);
-    return updated?.text || null;
+  const handleRetryReviewItem = async (item: ReviewItem): Promise<void> => {
+    const { blocks, items } = await sidecar.retryPage(item.source_page);
+    const page = item.source_page;
+    setReviewItems((prev) => {
+      const at = prev.findIndex((i) => i.source_page === page);
+      const others = prev.filter((i) => i.source_page !== page);
+      return [...others.slice(0, at), ...items, ...others.slice(at)];
+    });
+    if (documentIR) {
+      const others = documentIR.blocks.filter((b) => b.source_page !== page);
+      const found = documentIR.blocks.findIndex((b) => b.source_page === page);
+      const at = found >= 0 ? found : others.length;
+      setDocumentIR({ ...documentIR, blocks: [...others.slice(0, at), ...blocks, ...others.slice(at)] });
+      const kept = new Set(others.map((b) => b.id));
+      setTextEdits((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => kept.has(id))));
+    }
+    setReviewUnsaved(true);
   };
 
   const handleFinishReview = () => {
-    setViewMode('reader');
+    leaveReview();
   };
 
   const handleExportReader = async (selection: {
@@ -342,9 +389,7 @@ export const App: React.FC = () => {
       textSize,
       customBodyPt: selection.fontPt,
       customLineSpacing: selection.lineSpacing,
-      textEdits: Object.fromEntries((documentIR?.blocks || [])
-        .filter((block) => typeof block.text === 'string' && block.block_type !== 'table' && block.block_type !== 'page_marker')
-        .map((block) => [block.id, block.text as string])),
+      textEdits,
       paperSize,
       outputFormat,
       pageRange: selection.pages ? selection.pages.join(',') : '',
@@ -435,6 +480,12 @@ export const App: React.FC = () => {
           >
             {errorMessage}
           </div>
+        )}
+
+        {statusMessage && (
+          <p className="field-help" role="status">
+            {statusMessage}
+          </p>
         )}
 
         {/* View Mode 1: Home Screen (UI-001, UI-006) */}
@@ -552,7 +603,10 @@ export const App: React.FC = () => {
             currentTheme={theme}
             exportedFilePath={exportedFilePath}
             onThemeChange={setTheme}
-            onBack={() => setViewMode('home')}
+            onBack={() => {
+              setStatusMessage(null);
+              setViewMode('home');
+            }}
             onExport={handleExportReader}
           />
         )}

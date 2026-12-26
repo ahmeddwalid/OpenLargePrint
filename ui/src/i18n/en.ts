@@ -97,6 +97,11 @@ const en: Record<string, string> = {
   'review.converted_title': 'Converted Large-Print Text',
   'review.complete_title': 'Review Complete',
   'review.complete_desc': 'All flagged sections have been reviewed and accepted.',
+  'review.retry_done': 'Page recognised again. The text above is the new result. Compare it with the original before accepting.',
+  'review.retry_failed': 'The page could not be recognised again: {reason} The text above is unchanged.',
+  'review.saving': 'Saving your reviewed text to the converted file.',
+  'review.saved': 'Your reviewed text is saved in the converted file.',
+  'review.save_failed': 'Your reviewed text could not be saved to the file: {reason} The Reader shows it, and Export saves it again.',
 
   // Reader view
   'reader.back': '← Back',
@@ -197,8 +202,6 @@ const en: Record<string, string> = {
   'reader.width_medium': 'Medium',
   'reader.width_wide': 'Wide',
   'reader.width_full': 'Full width',
-  'review.retry_title': 'Page recognised again',
-  'review.retry_help': 'Compare this result with the original. Copy any corrections into the text above before accepting.',
 };
 
 export default en;
