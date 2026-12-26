@@ -92,6 +92,10 @@ Each release has a `SHA256SUMS.txt`. On Linux:
 `Get-FileHash .\OpenLargePrint-Setup-x64.exe` and compare with the line in the
 file.
 
+Releases after 0.6.0 also carry a build provenance attestation, which shows
+the file was built by this repository's release workflow. With the GitHub CLI:
+`gh attestation verify OpenLargePrint-Setup-x64.exe --repo ahmeddwalid/OpenLargePrint`.
+
 ## Using it
 
 1. Choose a document (PDF, DOCX, PPTX, or DOC/PPT if LibreOffice is installed).
