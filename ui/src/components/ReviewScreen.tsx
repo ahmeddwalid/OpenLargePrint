@@ -20,16 +20,20 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
   const { t } = useI18n();
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isRetrying, setIsRetrying] = useState(false);
-  const [editedText, setEditedText] = useState<string>('');
   const [retryMessage, setRetryMessage] = useState<string | null>(null);
 
   const currentItem = reviewItems[currentIndex] || null;
 
-  React.useEffect(() => {
-    if (currentItem) {
-      setEditedText(currentItem.converted_text);
-    }
-  }, [currentIndex, currentItem]);
+  // The editor holds the current section's text from the first render, and is
+  // reloaded only when another section is shown. Loading it in an effect drew
+  // an empty box first, and reloaded it whenever the list was copied, which
+  // could replace what the person had typed.
+  const [editedText, setEditedText] = useState<string>(currentItem?.converted_text ?? '');
+  const [editedId, setEditedId] = useState<string | undefined>(currentItem?.id);
+  if (currentItem && currentItem.id !== editedId) {
+    setEditedId(currentItem.id);
+    setEditedText(currentItem.converted_text);
+  }
 
   // After a retry the page's sections are replaced: show the first of them.
   const [retriedPage, setRetriedPage] = useState<number | null>(null);
@@ -199,11 +203,9 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
           <div id="converted-preview-title" className="pane-title">
             {t('review.converted_title')}
           </div>
-          <label htmlFor="edit-converted-text" style={{ display: 'none' }}>
-            {t('review.converted_title')}
-          </label>
           <textarea
             id="edit-converted-text"
+            aria-labelledby="converted-preview-title"
             className="pane-content"
             value={editedText}
             readOnly={!currentItem.block_id}

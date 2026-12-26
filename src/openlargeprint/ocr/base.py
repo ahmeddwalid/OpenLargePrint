@@ -66,6 +66,10 @@ class EnginePageResult:
     elapse_seconds: float = 0.0
     warnings: List[str] = field(default_factory=list)
     cancelled: bool = False
+    #: Lines the detector found but the recogniser could not read (no text, or
+    #: too unsure to keep). On a page that mixes scripts these are usually the
+    #: lines written in the other script.
+    unread_lines: int = 0
 
 
 class CancellationToken:

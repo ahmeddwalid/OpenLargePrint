@@ -1,0 +1,39 @@
+# Weekly update pull requests, one per ecosystem, so CI checks each batch.
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      python:
+        patterns: ["*"]
+    ignore:
+      # Pinned exactly alongside the OCR and layout models, which are checked by
+      # SHA-256 in src/openlargeprint/models/manifest.py: update them together.
+      - dependency-name: rapidocr
+      - dependency-name: rapid-layout
+
+  - package-ecosystem: npm
+    directory: /ui
+    schedule:
+      interval: weekly
+    groups:
+      ui:
+        patterns: ["*"]
+
+  - package-ecosystem: cargo
+    directory: /src-tauri
+    schedule:
+      interval: weekly
+    groups:
+      desktop:
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

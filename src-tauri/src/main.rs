@@ -2,7 +2,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::collections::HashSet;
+use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -31,6 +32,8 @@ pub struct AppSession {
     pub pending_health: Arc<Mutex<Option<oneshot::Sender<serde_json::Value>>>>,
     pub pending_inspect: Arc<Mutex<Option<oneshot::Sender<serde_json::Value>>>>,
     pub pending_review: Arc<Mutex<Option<oneshot::Sender<serde_json::Value>>>>,
+    /// Output files the reader picked in the save dialog this session (SEC-005).
+    pub chosen_outputs: Mutex<HashSet<PathBuf>>,
 }
 
 impl AppSession {
@@ -513,6 +516,24 @@ async fn open_file_dialog(app: AppHandle) -> Result<Option<serde_json::Value>, S
 #[tauri::command]
 async fn choose_save_dialog(
     app: AppHandle,
+    session: State<'_, AppSession>,
+    default_name: Option<String>,
+    filter_ext: Option<String>,
+    initial_dir: Option<String>,
+) -> Result<Option<String>, String> {
+    let chosen = pick_save_path(app, default_name, filter_ext, initial_dir).await?;
+    if let Some(path) = &chosen {
+        session
+            .chosen_outputs
+            .lock()
+            .unwrap()
+            .insert(PathBuf::from(path));
+    }
+    Ok(chosen)
+}
+
+async fn pick_save_path(
+    app: AppHandle,
     default_name: Option<String>,
     filter_ext: Option<String>,
     initial_dir: Option<String>,
@@ -575,12 +596,34 @@ async fn inspect_file_path(file_path: String) -> Result<serde_json::Value, Strin
     }))
 }
 
+/// Extensions of the files this app writes: the only files it opens or shows.
+const OUTPUT_EXTENSIONS: [&str; 3] = ["pdf", "docx", "html"];
+
+/// A large-print file to open or show in its folder: an existing regular file
+/// with an output extension, never a program or a folder (SEC-005).
+fn output_file(path: &str) -> Result<PathBuf, String> {
+    let given = PathBuf::from(path);
+    let resolved =
+        std::fs::canonicalize(&given).map_err(|_| "The file could not be found.".to_string())?;
+    if !(resolved.is_file() && has_output_extension(&given) && has_output_extension(&resolved)) {
+        return Err(
+            "Only large-print files (PDF, Word or Reader page) can be opened from here.".into(),
+        );
+    }
+    // Hand the system the path as given: Explorer does not open the \\?\ form
+    // that canonicalize returns on Windows.
+    Ok(given)
+}
+
+fn has_output_extension(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| OUTPUT_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+}
+
 #[tauri::command]
 async fn open_path_in_system(path: String) -> Result<(), String> {
-    let p = PathBuf::from(&path);
-    if !p.exists() {
-        return Err("File does not exist".to_string());
-    }
+    let p = output_file(&path)?;
     #[cfg(target_os = "windows")]
     {
         let mut cmd = std::process::Command::new("explorer");
@@ -610,10 +653,7 @@ async fn open_path_in_system(path: String) -> Result<(), String> {
 
 #[tauri::command]
 async fn reveal_in_folder(path: String) -> Result<(), String> {
-    let p = PathBuf::from(&path);
-    if !p.exists() {
-        return Err("Path does not exist".to_string());
-    }
+    let p = output_file(&path)?;
     #[cfg(target_os = "windows")]
     {
         let mut cmd = std::process::Command::new("explorer");
@@ -702,69 +742,96 @@ async fn inspect_file(
     }
 }
 
-/// Resolve the destination path from the conversion/export settings.
-fn resolve_output_path(input_path: &Path, settings: &serde_json::Value) -> PathBuf {
-    let user_downloads = user_home().join("Downloads");
+/// Resolve the destination path from the conversion/export settings (SEC-005).
+///
+/// The webview may only name a file next to the original, in Downloads, or one the
+/// reader picked in the save dialog; it cannot write elsewhere or create folders.
+fn resolve_output_path(
+    input_path: &Path,
+    settings: &serde_json::Value,
+    chosen: &HashSet<PathBuf>,
+) -> Result<PathBuf, String> {
+    let downloads = user_home().join("Downloads");
     let stem = input_path.file_stem().unwrap_or_default().to_string_lossy();
-    let out_fmt = settings
-        .get("outputFormat")
-        .and_then(|f| f.as_str())
-        .unwrap_or("pdf");
-    let ext = match out_fmt {
-        "docx" => "docx",
-        "reader" | "html" => "html",
-        // The searchable original is still a PDF on disk.
-        "searchable_pdf" => "pdf",
+    let ext = match settings.get("outputFormat").and_then(|f| f.as_str()) {
+        Some("docx") => "docx",
+        Some("reader") | Some("html") => "html",
         _ => "pdf",
     };
+    let source_folder = input_path
+        .parent()
+        .filter(|parent| parent.is_absolute() && parent.is_dir());
 
-    let default_output_path = if let Some(parent) = input_path.parent() {
-        if parent.is_absolute() && parent.exists() {
-            parent.join(format!("{}-largeprint.{}", stem, ext))
-        } else {
-            user_downloads.join(format!("{}-largeprint.{}", stem, ext))
+    let requested = settings
+        .get("outputPath")
+        .and_then(|p| p.as_str())
+        .map(str::trim)
+        .filter(|p| !p.is_empty());
+    let output_path = match requested {
+        None => source_folder
+            .unwrap_or(&downloads)
+            .join(format!("{}-largeprint.{}", stem, ext)),
+        Some(raw) => {
+            let path = PathBuf::from(raw);
+            let path = if path.is_absolute() {
+                path
+            } else {
+                source_folder.unwrap_or(&downloads).join(path)
+            };
+            // The UI keeps a chosen place but swaps its extension when the format changes.
+            let was_chosen = chosen
+                .iter()
+                .any(|c| c.with_extension("") == path.with_extension(""));
+            if !was_chosen
+                && !in_allowed_folder(
+                    &path,
+                    &[
+                        source_folder.map(Path::to_path_buf),
+                        Some(downloads.clone()),
+                    ],
+                )
+            {
+                return Err("Save the file next to the original, in Downloads, or choose a place with Change.".into());
+            }
+            path
         }
-    } else {
-        user_downloads.join(format!("{}-largeprint.{}", stem, ext))
     };
 
-    let mut output_path =
-        if let Some(custom_path) = settings.get("outputPath").and_then(|p| p.as_str()) {
-            let trimmed = custom_path.trim();
-            if !trimmed.is_empty() {
-                let p = PathBuf::from(trimmed);
-                if p.is_absolute() {
-                    p
-                } else if trimmed.starts_with("Downloads") || trimmed.starts_with("downloads") {
-                    let rest = trimmed
-                        .trim_start_matches("Downloads")
-                        .trim_start_matches("downloads")
-                        .trim_start_matches('\\')
-                        .trim_start_matches('/');
-                    user_downloads.join(rest)
-                } else if let Some(parent) = input_path.parent() {
-                    if parent.is_absolute() {
-                        parent.join(trimmed)
-                    } else {
-                        user_downloads.join(trimmed)
-                    }
-                } else {
-                    user_downloads.join(trimmed)
-                }
-            } else {
-                default_output_path
-            }
-        } else {
-            default_output_path
-        };
+    if !has_output_extension(&output_path) {
+        return Err("The large-print file must be a PDF, Word or HTML file.".into());
+    }
+    if same_file(&output_path, input_path) {
+        return Err("The large-print file cannot replace the original.".into());
+    }
+    if output_path.parent() == Some(downloads.as_path()) {
+        let _ = std::fs::create_dir_all(&downloads);
+    }
+    Ok(output_path)
+}
 
-    if output_path.is_relative() {
-        output_path = user_downloads.join(&output_path);
+/// True when `path` is a plain file name directly inside one of `folders`.
+fn in_allowed_folder(path: &Path, folders: &[Option<PathBuf>]) -> bool {
+    if path
+        .components()
+        .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
+    {
+        return false;
     }
-    if let Some(parent) = output_path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    output_path
+    let Some(parent) = path.parent() else {
+        return false;
+    };
+    folders.iter().flatten().any(|folder| {
+        parent == folder
+            || matches!(
+                (std::fs::canonicalize(parent), std::fs::canonicalize(folder)),
+                (Ok(a), Ok(b)) if a == b
+            )
+    })
+}
+
+fn same_file(a: &Path, b: &Path) -> bool {
+    a == b
+        || matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(x), Ok(y)) if x == y)
 }
 
 /// Map the UI text-size selection (or a custom point size) to a preset name.
@@ -805,7 +872,10 @@ async fn start_conversion(
         return Err(format!("Input file not found: {}", file_path));
     }
 
-    let output_path = resolve_output_path(input_path, &settings);
+    let output_path = {
+        let chosen = session.chosen_outputs.lock().unwrap();
+        resolve_output_path(input_path, &settings, &chosen)?
+    };
 
     let preset = preset_from_settings(&settings);
 
@@ -882,7 +952,10 @@ async fn export_from_ir(
         return Err(format!("Input file not found: {}", file_path));
     }
 
-    let output_path = resolve_output_path(input_path, &settings);
+    let output_path = {
+        let chosen = session.chosen_outputs.lock().unwrap();
+        resolve_output_path(input_path, &settings, &chosen)?
+    };
     let out_fmt = settings
         .get("outputFormat")
         .and_then(|f| f.as_str())
@@ -1227,6 +1300,81 @@ mod review_answer_tests {
         );
         let review = serde_json::json!({"type": "review_data", "total_flagged": 0});
         assert_eq!(review_answer(review.clone()).unwrap(), review);
+    }
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::{output_file, resolve_output_path, user_home};
+    use std::collections::HashSet;
+    use std::path::PathBuf;
+
+    fn temp_folder(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("olp-path-test-{}-{}", name, std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn outputs_stay_next_to_the_original_or_where_the_reader_chose() {
+        let books = temp_folder("books");
+        let elsewhere = temp_folder("elsewhere");
+        let input = books.join("Contract Law.pdf");
+        std::fs::write(&input, b"%PDF-1.7").unwrap();
+        let none = HashSet::new();
+        let ask = |path: PathBuf, chosen: &HashSet<PathBuf>| {
+            resolve_output_path(
+                &input,
+                &serde_json::json!({ "outputFormat": "pdf", "outputPath": path.to_string_lossy() }),
+                chosen,
+            )
+        };
+
+        let beside = books.join("Contract Law - large print.pdf");
+        assert_eq!(ask(beside.clone(), &none).unwrap(), beside);
+        let downloads = user_home()
+            .join("Downloads")
+            .join("Contract Law - large print.pdf");
+        assert_eq!(ask(downloads.clone(), &none).unwrap(), downloads);
+
+        let other = elsewhere.join("Contract Law - large print.pdf");
+        assert!(ask(other.clone(), &none).is_err());
+        assert_eq!(
+            ask(other.clone(), &HashSet::from([other.clone()])).unwrap(),
+            other
+        );
+        let as_word = other.with_extension("docx");
+        assert_eq!(
+            ask(as_word.clone(), &HashSet::from([other.clone()])).unwrap(),
+            as_word
+        );
+
+        assert!(ask(books.join("..").join("escape.pdf"), &none).is_err());
+        assert!(ask(books.join("new-folder").join("x.pdf"), &none).is_err());
+        assert!(ask(books.join("run.exe"), &none).is_err());
+        assert!(ask(input.clone(), &none).is_err());
+
+        let default = resolve_output_path(
+            &input,
+            &serde_json::json!({ "outputFormat": "docx" }),
+            &none,
+        )
+        .unwrap();
+        assert_eq!(default, books.join("Contract Law-largeprint.docx"));
+    }
+
+    #[test]
+    fn only_large_print_files_can_be_opened() {
+        let folder = temp_folder("open");
+        let pdf = folder.join("book.PDF");
+        let program = folder.join("setup.exe");
+        std::fs::write(&pdf, b"%PDF-1.7").unwrap();
+        std::fs::write(&program, b"MZ").unwrap();
+        assert!(output_file(&pdf.to_string_lossy()).is_ok());
+        assert!(output_file(&program.to_string_lossy()).is_err());
+        assert!(output_file(&folder.to_string_lossy()).is_err());
+        assert!(output_file(&folder.join("missing.pdf").to_string_lossy()).is_err());
     }
 }
 

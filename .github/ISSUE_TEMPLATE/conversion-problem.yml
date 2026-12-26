@@ -1,0 +1,43 @@
+name: A conversion went wrong
+description: Text is missing, in the wrong order, misread, or the app stopped.
+labels: [conversion]
+body:
+  - type: markdown
+    attributes:
+      value: You can write in Arabic or English.
+  - type: textarea
+    id: what
+    attributes:
+      label: What went wrong
+      description: Which page, and what you expected to see there.
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of document
+      options:
+        - PDF with selectable text
+        - Scanned PDF (pictures of pages)
+        - Word (.docx or .doc)
+        - PowerPoint (.pptx or .ppt)
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: OpenLargePrint version and system
+      placeholder: 0.6.0 on Windows 11
+    validations:
+      required: true
+  - type: checkboxes
+    id: share
+    attributes:
+      label: Sharing the document
+      description: >
+        A page that shows the problem makes it much easier to fix. Only attach
+        a document you are allowed to share publicly: issues are public.
+      options:
+        - label: I attached a page or document that I am allowed to share publicly.
+        - label: I can't share the document, but I described the page above.

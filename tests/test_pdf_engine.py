@@ -20,6 +20,7 @@ from openlargeprint.exporters.fonts import bundled_font_dir
 from openlargeprint.importers.pdf.assemble import (
     BLANK_TEXT,
     PageAssembler,
+    _captions_after_pictures,
     _label_captions,
     insert_blanks,
     xy_cut_order,
@@ -38,6 +39,7 @@ from openlargeprint.ir.models import (
     ExtractionMethod,
     InlineStyle,
     PageClassification,
+    BoundingBox,
     PageMetadata,
 )
 from openlargeprint.layout.detector import HeuristicLayoutDetector
@@ -323,6 +325,63 @@ def test_running_heads_and_page_numbers_move_to_page_details():
     assert pages[2].details["running_text"] == ["Law of Contract"]
 
 
+def _page(n: int = 1) -> PageMetadata:
+    return PageMetadata(page_number=n, width=595, height=842, classification=PageClassification.NATIVE)
+
+
+def _box(x0: float, top: float, x1: float, bottom: float) -> BoundingBox:
+    """A box given in page space (y down), stored as the IR stores it (y up)."""
+    return BoundingBox(x0=x0, y0=842 - bottom, x1=x1, y1=842 - top)
+
+
+def test_one_off_title_at_the_top_is_read_as_text_and_footer_note_stays_a_note():
+    pages = [_page()]
+    blocks = [
+        Block(id="title", type=BlockType.ASIDE, text="Patent Exhibit A", role="running_text",
+              source_page=1, source_bounding_box=_box(70, 81, 160, 95)),
+        Block(id="body", type=BlockType.PARAGRAPH, text="Body.", source_page=1, source_bounding_box=_box(70, 120, 500, 140)),
+        Block(id="foot", type=BlockType.ASIDE, text="Draft for comment", role="running_text",
+              source_page=1, source_bounding_box=_box(70, 800, 200, 812)),
+    ]
+    kept = NativePdfImporter._settle_page_furniture(blocks, pages)
+    title, _, foot = kept
+    assert (title.type, title.role) == (BlockType.PARAGRAPH, None)
+    assert (foot.type, foot.role) == (BlockType.ASIDE, "page_note")
+
+
+@pytest.mark.parametrize("text, top, expected", [
+    ("iii", 790, True),          # foot of a preface page
+    ("- 12 -", 30, True),        # top margin, with dashes
+    ("Page 7", 795, True),
+    ("12", 400, False),          # a number in the middle of the page is content
+    ("1. Introduction", 790, False),
+])
+def test_bare_number_in_the_margin_is_the_printed_page(text, top, expected):
+    pages = [_page()]
+    blocks = [Block(id="n", type=BlockType.PARAGRAPH, text=text, source_page=1,
+                    source_bounding_box=_box(280, top, 310, top + 12))]
+    kept = NativePdfImporter._settle_page_furniture(blocks, pages)
+    assert (kept == []) is expected
+    assert (pages[0].details.get("printed_page") == text) is expected
+
+
+def test_caption_under_pictures_is_read_after_them():
+    caption = Block(id="c", type=BlockType.CAPTION, text="Figure 1. Brake.", source_page=1,
+                    source_bounding_box=_box(69, 340, 264, 382))
+    left = Block(id="l", type=BlockType.IMAGE, source_page=1, source_bounding_box=_box(99, 160, 291, 311))
+    right = Block(id="r", type=BlockType.IMAGE, source_page=1, source_bounding_box=_box(336, 179, 493, 293))
+    title = Block(id="t", type=BlockType.PARAGRAPH, text="Exhibit", source_page=1, source_bounding_box=_box(70, 81, 159, 95))
+    ordered = _captions_after_pictures([caption, title, left, right])
+    assert [b.id for b in ordered] == ["t", "l", "c", "r"]
+
+
+def test_caption_above_a_picture_stays_before_it():
+    caption = Block(id="c", type=BlockType.CAPTION, text="Figure 2. Valve.", source_page=1,
+                    source_bounding_box=_box(100, 100, 300, 115))
+    picture = Block(id="i", type=BlockType.IMAGE, source_page=1, source_bounding_box=_box(100, 130, 300, 300))
+    assert [b.id for b in _captions_after_pictures([caption, picture])] == ["c", "i"]
+
+
 def test_figure_line_next_to_a_picture_becomes_its_caption():
     blocks = [
         Block(id="i", type=BlockType.IMAGE, source_page=1),
@@ -515,3 +574,25 @@ def test_heading_drawn_as_outlines_is_recognised_on_a_text_page(tmp_path: Path):
     texts = _texts(doc)
     assert ocr.calls == 1  # only the empty heading region, never the native text
     assert texts.index("Chapter One") < texts.index("Body text that the page does contain as characters.")
+
+
+def _ocr_line(text: str, y: float, confidence: float, x: float = 100):
+    from openlargeprint.ocr.base import OcrDetectedLine
+
+    return OcrDetectedLine(text=text, polygon=[(x, y), (x + 400, y), (x + 400, y + 40), (x, y + 40)],
+                           confidence=confidence)
+
+
+def test_mixed_script_page_keeps_the_surer_reading_of_each_line():
+    from openlargeprint.importers.pdf.native import merge_readings
+    from openlargeprint.ocr.base import EnginePageResult
+
+    latin = EnginePageResult(lines=[_ocr_line("Bilingual Agreement", 100, 1.0),
+                                    _ocr_line("Notice ol Ihe", 300, 0.62)], unread_lines=2)
+    arabic = EnginePageResult(lines=[_ocr_line("Bilingual Agreement", 102, 0.98),
+                                     _ocr_line("نص الإخطار", 300, 0.97),
+                                     _ocr_line("تم الاتفاق", 200, 0.99),
+                                     _ocr_line("ل يلا", 500, 0.58)], unread_lines=0)
+    merged = merge_readings(latin, arabic)
+    assert [line.text for line in merged.lines] == ["Bilingual Agreement", "تم الاتفاق", "نص الإخطار"]
+    assert merged.unread_lines == 0
