@@ -3,7 +3,7 @@ name = "openlargeprint"
 version = "0.6.0"
 description = "Accessible, structure-preserving document reconstruction and large-print conversion engine"
 readme = "README.md"
-requires-python = ">=3.11,<3.13"
+requires-python = ">=3.11,<3.14"
 license = { text = "GPL-3.0-or-later" }
 authors = [
     { name = "OpenLargePrint Contributors" }
@@ -19,6 +19,9 @@ dependencies = [
     "onnxruntime>=1.18.0",
     "reportlab>=4.0.0",
     "arabic-reshaper>=3.0.1",
+    # RapidOCR puts recognised Arabic into reading order with it; without it every
+    # Arabic page fails to recognise.
+    "python-bidi>=0.6",
     "python-pptx>=1.0.0",
 ]
 

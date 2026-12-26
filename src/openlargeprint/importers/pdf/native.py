@@ -44,14 +44,14 @@ from openlargeprint.ir.models import (
 )
 from openlargeprint.layout.detector import get_layout_detector
 from openlargeprint.layout.regions import LayoutRegion, RegionKind, TEXT_KINDS, coverage
-from openlargeprint.ocr.base import CancellationToken, DocumentOcrEngine
+from openlargeprint.ocr.base import CancellationToken, DocumentOcrEngine, EnginePageResult, OcrDetectedLine
 from openlargeprint.ocr.router import OcrRouter, RoutingMode
 from openlargeprint.security.isolation import JobWorkspace, log_safe_info
 from openlargeprint.security.validator import bounded_pdf_scale
 from .assemble import GEOMETRIC_LABELS, PageAssembler, assign_heading_levels, insert_blanks
 from .classifier import classify_pdf_page
 from .rules import find_rules
-from .scanned import ocr_words
+from .scanned import ocr_words, recognised_quarter
 from .tables import build_table, ruled_table_regions
 from .textlayer import PageFrame, Word, extract_native_text, reading_quarter
 
@@ -64,6 +64,9 @@ SHOW_ORIGINAL_CONFIDENCE = 0.7
 MIN_NATIVE_CHARS = 40
 # Clean print reads above 0.9; below this the other script's recogniser is tried too.
 SECOND_SCRIPT_BELOW = 0.8
+#: A line that only the second script's recogniser read is kept only when it
+#: was read this surely; a smudge or a logo reads as a few unsure letters.
+SECOND_SCRIPT_NEW_LINE = 0.8
 
 
 def _save_image(image: Image.Image, path_stem: Path, alt: str) -> ImageAsset:
@@ -87,6 +90,60 @@ def _save_image(image: Image.Image, path_stem: Path, alt: str) -> ImageAsset:
 def _language_hint(file_path: Path, sample: str) -> str:
     text = f"{file_path.stem} {sample}"
     return "ar" if sum(1 for c in text if "؀" <= c <= "ۿ") >= 3 or "arabic" in file_path.name.lower() else "en"
+
+
+def _overlap(a: OcrDetectedLine, b: OcrDetectedLine) -> float:
+    """Shared area as a share of the smaller line's box."""
+    w = min(a.x1, b.x1) - max(a.x0, b.x0)
+    h = min(a.y1, b.y1) - max(a.y0, b.y0)
+    if w <= 0 or h <= 0:
+        return 0.0
+    smaller = min((a.x1 - a.x0) * (a.y1 - a.y0), (b.x1 - b.x0) * (b.y1 - b.y0))
+    return (w * h) / smaller if smaller > 0 else 0.0
+
+
+def merge_readings(first: EnginePageResult, second: EnginePageResult) -> EnginePageResult:
+    """Combine two readings of one page, line by line.
+
+    A line read by both keeps the surer reading, the first unless the second is
+    clearly surer. A line only the second read is added when it was read surely.
+    """
+    lines = list(first.lines)
+    for line in second.lines:
+        matches = [i for i, kept in enumerate(lines) if _overlap(kept, line) > 0.5]
+        if not matches:
+            if line.confidence >= SECOND_SCRIPT_NEW_LINE:
+                lines.append(line)
+        elif len(matches) == 1 and line.confidence > lines[matches[0]].confidence + 0.05:
+            lines[matches[0]] = line
+    lines.sort(key=lambda line: (line.y0, line.x0))
+    warnings = first.warnings + [w for w in second.warnings if w not in first.warnings]
+    return EnginePageResult(lines=lines, warnings=warnings,
+                            elapse_seconds=first.elapse_seconds + second.elapse_seconds,
+                            unread_lines=min(first.unread_lines, second.unread_lines))
+
+
+def _render(page: pdfium.PdfPage, scale: float, frame: PageFrame) -> Image.Image:
+    bitmap = page.render(scale=scale, rotation=frame.degrees)
+    try:
+        return bitmap.to_pil().convert("RGB")
+    finally:
+        bitmap.close()
+
+
+_PAGE_NUMBER_RE = re.compile(r"^[-–—\s]*(?:page\s+)?(?:\d{1,4}|[ivxlcdm]{1,7})[-–—\s]*$", re.I)
+_MARGIN_BAND = 0.1
+
+
+def _is_margin_page_number(block: Block, meta: PageMetadata) -> bool:
+    """A bare number or roman numeral alone in the top or bottom margin."""
+    box = block.source_bounding_box
+    if block.type != BlockType.PARAGRAPH or not block.text or box is None or not meta.height:
+        return False
+    if not _PAGE_NUMBER_RE.match(block.text.strip()):
+        return False
+    band = meta.height * _MARGIN_BAND
+    return box.y1 <= band or box.y0 >= meta.height - band  # IR boxes have y growing upwards
 
 
 class NativePdfImporter(BaseImporter):
@@ -234,11 +291,20 @@ class NativePdfImporter(BaseImporter):
                    else f"Reading page {page_num} of {page_count}")
 
         hi_scale = bounded_pdf_scale(width, height, self.ocr_dpi if recognise else LAYOUT_DPI)
-        bitmap = page.render(scale=hi_scale, rotation=frame.degrees)
-        try:
-            image = bitmap.to_pil().convert("RGB")
-        finally:
-            bitmap.close()
+        image = _render(page, hi_scale, frame)
+        page_confidence = 1.0
+        if recognise:
+            recognised, page_confidence = self._recognise(image, hi_scale, page_num, language, cancel_check)
+            # A scan has no text layer to vote on, so the recognised words decide
+            # whether the page reads sideways; it is turned and read again.
+            turn = recognised_quarter(recognised)
+            if turn:
+                frame = PageFrame(page, frame.quarter + turn)
+                meta.details["reading_rotation"] = frame.degrees
+                meta.width, meta.height = width, height = frame.width, frame.height
+                hi_scale = bounded_pdf_scale(width, height, self.ocr_dpi)
+                image = _render(page, hi_scale, frame)
+                recognised, page_confidence = self._recognise(image, hi_scale, page_num, language, cancel_check)
         layout_image = image
         if recognise and hi_scale > LAYOUT_DPI / 72.0 * 1.2:
             layout_image = image.resize((int(width * LAYOUT_DPI / 72.0), int(height * LAYOUT_DPI / 72.0)), Image.BILINEAR)
@@ -253,7 +319,6 @@ class NativePdfImporter(BaseImporter):
         meta.details["layout"] = page_layout.source
 
         method = ExtractionMethod.NATIVE
-        page_confidence = 1.0
         if use_native:
             words: List[Word] = list(native.words)
             words.extend(self._recognise_empty_regions(page, frame, regions, words, meta, language, cancel_check))
@@ -261,7 +326,7 @@ class NativePdfImporter(BaseImporter):
                 meta.classification = PageClassification.MIXED
         elif recognise:
             method = ExtractionMethod.OCR_MAXIMUM if self.routing_mode == RoutingMode.MAXIMUM_ACCURACY else ExtractionMethod.OCR_FAST
-            words, page_confidence = self._recognise(image, hi_scale, page_num, language, cancel_check)
+            words = ocr_words(recognised, hi_scale)
         else:
             words = []
 
@@ -362,7 +427,7 @@ class NativePdfImporter(BaseImporter):
 
     # ------------------------------------------------------------------
     def _recognise(self, image: Image.Image, scale: float, page_num: int, language: str,
-                   cancel_check: Optional[CancelCheck]) -> Tuple[List[Word], float]:
+                   cancel_check: Optional[CancelCheck]) -> Tuple[EnginePageResult, float]:
         """Recognise a page; when one script reads poorly, try the other and keep the better.
 
         The first guess (file name, earlier pages) is only a guess: an Arabic file
@@ -389,17 +454,22 @@ class NativePdfImporter(BaseImporter):
             log_safe_info(f"Arabic recognition unavailable on page {page_num} ({type(exc).__name__})")
             language = "en"
             result, mean = run(language)
-        if self._injected_engine is None and mean < SECOND_SCRIPT_BELOW:
+        if self._injected_engine is None and (mean < SECOND_SCRIPT_BELOW or result.unread_lines):
             other = "en" if language == "ar" else "ar"
             try:
                 alternative, alt_mean = run(other)
-                if alt_mean > mean + 0.1:
+                if result.unread_lines and alternative.lines and result.lines:
+                    # Lines were found but not read: the page mixes scripts, so
+                    # each line keeps whichever reading is surer.
+                    result = merge_readings(result, alternative)
+                    mean = statistics.mean(line.confidence for line in result.lines)
+                elif alt_mean > mean + 0.1:
                     result, mean = alternative, alt_mean
             except InterruptedError:
                 raise
             except Exception as exc:
                 log_safe_info(f"Second recognition pass skipped on page {page_num} ({type(exc).__name__})")
-        return ocr_words(result, scale), mean
+        return result, mean
 
     def _recognise_empty_regions(self, page, frame: PageFrame, regions: List[LayoutRegion], words: List[Word],
                                  meta: PageMetadata, language: str, cancel_check) -> List[Word]:
@@ -625,8 +695,10 @@ class NativePdfImporter(BaseImporter):
 
         Text that repeats on several pages (book title, chapter name, page
         numbers) is page furniture: it is kept in the page's metadata and shown
-        with the page marker instead of interrupting the reading flow. Footer
-        text that appears only once is real content and stays as a note.
+        with the page marker instead of interrupting the reading flow. Text that
+        appears only once is real content: at the top of a page it is usually a
+        title (the layout model calls a lone first line a header), so it is read
+        as ordinary text; at the foot of a page it stays as a note.
         """
         meta_by_page = {p.page_number: p for p in pages}
 
@@ -645,6 +717,8 @@ class NativePdfImporter(BaseImporter):
         kept: List[Block] = []
         for block in blocks:
             meta = meta_by_page.get(block.source_page)
+            if block.role is None and meta is not None and _is_margin_page_number(block, meta):
+                block.role = "page_number"  # the layout model missed it, or none is installed
             if block.role == "page_number" and block.text:
                 if meta is not None:
                     meta.details.setdefault("printed_page", block.text)
@@ -659,6 +733,10 @@ class NativePdfImporter(BaseImporter):
                     if meta is not None:
                         meta.details.setdefault("running_text", []).append(block.text)
                     continue
-                block.role = "page_note"
+                box = block.source_bounding_box
+                if meta is not None and box is not None and box.y0 > meta.height / 2:
+                    block.type, block.role = BlockType.PARAGRAPH, None
+                else:
+                    block.role = "page_note"
             kept.append(block)
         return kept

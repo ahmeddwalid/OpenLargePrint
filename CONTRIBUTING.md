@@ -124,6 +124,13 @@ cd ui
 npm run build
 ```
 
+Check the interface for accessibility mistakes (missing labels, wrong roles):
+
+```bash
+cd ui
+npm run lint
+```
+
 ### Rust Desktop Shell
 
 Verify Rust code compilation:
@@ -175,6 +182,7 @@ npx @tauri-apps/cli dev
 Before submitting a pull request, verify the following items:
 
 - [ ] Reference the applicable `SPEC.md` requirement ID(s) (such as `PDF-002`, `OCR-001`, `OUT-007`, `A11Y-003`) in your commit message and PR summary.
+- [ ] Name the requirement ID in the test that checks it; `uv run python scripts/requirement_coverage.py` lists requirements no test names yet.
 - [ ] Run the Python test suite and confirm all tests pass: `uv run pytest tests/ -v`.
 - [ ] Verify the frontend builds cleanly without TypeScript errors: `cd ui && npm run build`.
 - [ ] Verify the Rust shell compiles cleanly: `cd src-tauri && cargo check`.

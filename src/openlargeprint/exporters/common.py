@@ -9,20 +9,21 @@ from __future__ import annotations
 from typing import Dict, List, Optional, Tuple
 
 from openlargeprint.ir.models import Block, BlockType, DocumentIR, PageMetadata
+from openlargeprint.layout.table import TableFitEvaluation, TableTier
+from .labels import label
 
 BLANK_TOKEN = "______"
-PRINT_REMINDER = "To keep the text this size, print at 100% (actual size), not “fit to page”."
 SOURCE_BODY_PT = 10.5  # typical body size of a printed textbook page
 PICTURE_DPI = 150.0
 
 
-def page_label(page_number: int, meta: Optional[PageMetadata]) -> str:
+def page_label(page_number: int, meta: Optional[PageMetadata], language: str = "en") -> str:
     """"Original page 41 (printed 39)" for the marker between source pages."""
     printed = (meta.details.get("printed_page") if meta else None) or ""
     printed = str(printed).strip()
     if printed and printed != str(page_number) and len(printed) <= 8:
-        return f"Original page {page_number} (printed {printed})"
-    return f"Original page {page_number}"
+        return label(language, "original_page_printed", page=page_number, printed=printed)
+    return label(language, "original_page", page=page_number)
 
 
 def pages_by_number(doc: DocumentIR) -> Dict[int, PageMetadata]:
@@ -57,7 +58,7 @@ def is_retained_page(block: Block) -> bool:
     return bool(block.image_asset and block.image_asset.asset_id.endswith("_retained"))
 
 
-def reader_note(block: Block) -> Optional[str]:
+def reader_note(block: Block, language: str = "en") -> Optional[str]:
     """One short, plain note for a flagged block (UI-005, OCR-005)."""
     if is_retained_page(block):
         return block.warnings[0] if block.warnings else None
@@ -66,20 +67,29 @@ def reader_note(block: Block) -> Optional[str]:
     first = block.warnings[0]
     if first.startswith("Some words here were hard to read"):
         if block.image_asset is not None and block.type not in (BlockType.IMAGE, BlockType.TABLE):
-            return "Some words were hard to read, so the original lines are shown below."
-        return f"Check against original page {block.source_page}: some words were hard to read."
+            return label(language, "hard_to_read_lines")
+        return label(language, "hard_to_read_check", page=block.source_page)
     return first
+
+
+def table_note(fit: TableFitEvaluation, language: str = "en") -> Optional[str]:
+    """Why a table is split or listed row by row, if it is."""
+    if fit.tier == TableTier.SPLIT and fit.warning:
+        return label(language, "table_split")
+    if fit.tier == TableTier.LINEARIZE:
+        return label(language, "table_rows")
+    return fit.warning
 
 
 def has_original_crop(block: Block) -> bool:
     return block.image_asset is not None and block.type not in (BlockType.IMAGE, BlockType.TABLE)
 
 
-def caption_label(block: Block) -> Optional[str]:
+def caption_label(block: Block, language: str = "en") -> Optional[str]:
     if block.role == "figure_text":
-        return "In the picture: "
+        return label(language, "in_picture")
     if block.role == "formula_text":
-        return "Formula: "
+        return label(language, "formula")
     return None
 
 

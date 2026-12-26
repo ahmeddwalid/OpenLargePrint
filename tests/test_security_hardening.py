@@ -75,6 +75,34 @@ def test_sanitize_office_strips_vba_macros(tmp_path: Path):
         assert "word/document.xml" in names
 
 
+@pytest.mark.parametrize(
+    "rels",
+    [
+        # Scheme in capitals and with leading space: Windows treats both as file links.
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="r1" Type="t" Target=" FILE://server/share/x.hta" TargetMode="External"/>'
+        "</Relationships>",
+        # Broken XML goes through the byte-level fallback, single quotes included.
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        "<Relationship Id='r1' Type='t' Target='File://server/share/x.hta' TargetMode='External'>"
+        "</Relationships>",
+    ],
+)
+def test_sanitize_office_neutralizes_hidden_file_links(tmp_path: Path, rels: str):
+    """External file: targets are removed however they are spelled (SEC-002)."""
+    docx_path = tmp_path / "linked.docx"
+    clean_path = tmp_path / "clean.docx"
+    with zipfile.ZipFile(docx_path, "w") as zf:
+        zf.writestr("word/_rels/document.xml.rels", rels)
+
+    _, stripped = sanitize_office_openxml(docx_path, clean_path)
+
+    with zipfile.ZipFile(clean_path) as zclean:
+        cleaned = zclean.read("word/_rels/document.xml.rels").decode("utf-8")
+    assert stripped
+    assert "file:" not in cleaned.lower()
+
+
 def test_zip_slip_prevention(tmp_path: Path):
     """Verify zip-slip path traversal archives are rejected (SEC-003)."""
     zip_path = tmp_path / "slip_attack.zip"

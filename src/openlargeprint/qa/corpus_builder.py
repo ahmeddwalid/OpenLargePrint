@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Dict
+from typing import Dict, List
 
 from PIL import Image, ImageDraw, ImageFont, features
 import arabic_reshaper
@@ -61,6 +61,7 @@ class BenchmarkCorpusBuilder:
                 "reading_order": lines,
                 "source_pages": list(range(1, int(CASE_EXPECTATIONS[name].get("page_count", 1)) + 1)),
                 "tables": REFERENCE_TABLES.get(name, []),
+                "printed_pages": PRINTED_PAGE_LABELS.get(name, []),
                 "image_count": 2 if name == "images_captions" else 0,
                 "image_pixel_hashes": self._figure_hashes() if name == "images_captions" else [],
                 "license": "Project-authored synthetic fixture; GPL-3.0-or-later",
@@ -92,10 +93,20 @@ class BenchmarkCorpusBuilder:
         out_path = self.output_dir / "02_two_column_law.pdf"
         c = canvas.Canvas(str(out_path), pagesize=letter)
         c.setFont("Helvetica", 10)
-        for x, lines in ((50, REFERENCE_LINES["two_column_law"][:2]), (320, REFERENCE_LINES["two_column_law"][2:])):
-            for y, line in zip((700, 660), lines):
-                assert c.stringWidth(line, "Helvetica", 10) < 250
-                c.drawString(x, y, line)
+        # Each column is a full paragraph wrapped to the column width, as on a
+        # real law report. A page of single lines side by side reads the same
+        # row by row as column by column, so it could not catch a wrong order.
+        width = 230
+        for x, paragraph in ((50, REFERENCE_LINES["two_column_law"][0]), (320, REFERENCE_LINES["two_column_law"][1])):
+            line, y = "", 700
+            for word in paragraph.split():
+                trial = f"{line} {word}".strip()
+                if c.stringWidth(trial, "Helvetica", 10) > width:
+                    c.drawString(x, y, line)
+                    line, y = word, y - 14
+                else:
+                    line = trial
+            c.drawString(x, y, line)
         c.showPage()
         c.save()
         self._write_ground_truth(out_path, "\n".join(REFERENCE_LINES["two_column_law"]))
@@ -287,7 +298,9 @@ class BenchmarkCorpusBuilder:
         gt_text = "Affidavit of Execution"
         img = Image.new("RGB", (700, 900), color=(255, 255, 255))
         draw = ImageDraw.Draw(img)
-        draw.text((100, 100), gt_text, fill=(0, 0, 0))
+        # Real body-text size: the tiny default bitmap font at this page width
+        # cannot be read even upright, which tested low resolution, not skew.
+        draw.text((100, 100), gt_text, font=ImageFont.load_default(size=28), fill=(0, 0, 0))
         # Rotate image slightly to simulate skew
         skewed = img.rotate(3.5, resample=Image.BICUBIC, fillcolor=(255, 255, 255))
         out_path = self._save_image_as_pdf(skewed, out_path)
@@ -377,32 +390,47 @@ class BenchmarkCorpusBuilder:
 #: Expected structural properties per corpus case (QA-001). Keys must match build_all().
 #: Values are derived from what each fixture actually draws, so a mismatch means the
 #: pipeline lost text, pages, a table, or an image rather than that a number drifted.
-#: Scanned fixtures carry no drawn text: their recognition quality is measured through
-#: CER/WER against a reference transcript, not through keyword presence.
+#: Recognised (scanned) fixtures carry a character error rate ceiling ("max_cer")
+#: against their reference transcript, so a page whose text comes out wrong fails
+#: the gate instead of passing on its page count alone.
 CASE_EXPECTATIONS: Dict[str, Dict[str, object]] = {
     "born_digital_english": {"page_count": 1, "keywords": ["mutual assent", "consideration"]},
     "two_column_law": {"page_count": 1, "keywords": ["plaintiff", "jurisdiction"]},
     "legal_footnotes": {"page_count": 1, "keywords": ["promissory estoppel"]},
-    "mixed_bidi": {"page_count": 1},
+    "mixed_bidi": {"page_count": 1, "max_cer": 0.1},
     "images_captions": {"page_count": 1, "keywords": ["Patent Exhibit A"], "has_images": True},
-    "mixed_digital_scan": {"page_count": 2, "keywords": ["Digital cover page"]},
+    "mixed_digital_scan": {"page_count": 2, "keywords": ["Digital cover page"], "max_cer": 0.1},
     "page_numbering": {"page_count": 2, "keywords": ["Preface"]},
-    "scanned_table": {"has_table": True},
+    "scanned_table": {"has_table": True, "max_cer": 0.1},
     "malformed_pdf": {"expects_rejection": True},
-    "scanned_english": {"page_count": 1},
-    "arabic_scan": {"page_count": 1},
-    "rotated_page": {"page_count": 1},
-    "skewed_page": {"page_count": 1},
-    "low_res_scan": {"page_count": 1},
+    "scanned_english": {"page_count": 1, "max_cer": 0.1},
+    "arabic_scan": {"page_count": 1, "max_cer": 0.05},
+    "rotated_page": {"page_count": 1, "max_cer": 0.1},
+    "skewed_page": {"page_count": 1, "max_cer": 0.1},
+    "low_res_scan": {"page_count": 1, "max_cer": 0.1},
     "docx_sample": {"page_count": 1},
     "pptx_sample": {"page_count": 1},
+}
+
+
+#: Printed page numbers each fixture draws, page by page. The converted book
+#: must carry them as page labels, not as text in the reading flow.
+PRINTED_PAGE_LABELS: Dict[str, List[str]] = {
+    "page_numbering": ["iii", "1"],
 }
 
 
 # Independent authored references, never derived from the pipeline output.
 REFERENCE_LINES = {
     "born_digital_english": ["Contract Law Restatement", "An agreement requires mutual assent and valid consideration to be legally binding.", "Performance may be excused only upon impossibility, impracticability, or frustration."],
-    "two_column_law": ["The plaintiff filed an action for breach.", "Notice was served under Rule 4.", "The defendant moved to dismiss.", "The court upheld jurisdiction."],
+    "two_column_law": [
+        "The plaintiff filed an action for breach of a written supply agreement, alleging that the defendant failed to "
+        "deliver the goods on the dates the contract set. Notice was served under Rule 4 within the time the rule allows, "
+        "and the summons named the defendant at its registered office.",
+        "The defendant moved to dismiss for want of personal jurisdiction, arguing that it had no office in the state. "
+        "The court found that the defendant had directed its sales to buyers in the state for several years and upheld "
+        "jurisdiction over the claim.",
+    ],
     "legal_footnotes": ["The doctrine of promissory estoppel prevents injustice when a promise is relied upon.[1]", "[1] Restatement (Second) of Contracts § 90."],
     "scanned_english": ["IN THE COURT OF APPEALS", "This appeal concerns the interpretation of indemnity clauses.", "We affirm the judgment of the district court."],
     "arabic_scan": list(BenchmarkCorpusBuilder._ARABIC_PAGE_LINES),
@@ -413,7 +441,9 @@ REFERENCE_LINES = {
     "skewed_page": ["Affidavit of Execution"],
     "low_res_scan": ["Low Resolution Scan"],
     "mixed_digital_scan": ["Page 1: Digital cover page with exact searchable text.", "Page 2: Scanned witness statement."],
-    "page_numbering": ["Preface", "iii", "Chapter 1: Principles", "1"],
+    # The printed numbers "iii" and "1" are page furniture: they belong with the
+    # page marker, not in the text, and PRINTED_PAGE_LABELS checks them.
+    "page_numbering": ["Preface", "Chapter 1: Principles"],
     "docx_sample": ["Legal Brief", "The doctrine of res judicata bars re-litigation of the claim.", "Party Role", "Petitioner Appellant"],
     "pptx_sample": ["Corporate Governance Presentation", "Board duties and stakeholder responsibilities", "Opening slide remarks for the board."],
 }
