@@ -19,7 +19,6 @@ from openlargeprint.security.isolation import log_safe_info
 from .base import BaseExporter, ExportOptions
 from .common import (
     BLANK_TOKEN,
-    PRINT_REMINDER,
     caption_label,
     has_original_crop,
     is_retained_page,
@@ -29,8 +28,10 @@ from .common import (
     split_marker,
     styled_segments,
     table_as_entries,
+    table_note,
 )
 from .fonts import bundled_font_dir
+from .labels import document_language, label
 
 
 def _data_url(path: str, mime: str) -> Optional[str]:
@@ -140,11 +141,17 @@ class ReaderExporter(BaseExporter):
     def render(self, doc: DocumentIR, options: ExportOptions) -> str:
         self._options = options
         self._pages = pages_by_number(doc)
-        title = html.escape(doc.metadata.title or "Large print")
+        self._lang = document_language(doc)
+
+        def say(key: str) -> str:
+            return html.escape(label(self._lang, key))
+
+        title = html.escape(doc.metadata.title or label(self._lang, "untitled"))
         languages = Counter(b.language for b in doc.blocks if b.text and b.language)
         lang = languages.most_common(1)[0][0] if languages else "en"
+        page_dir = ' dir="rtl"' if self._lang == "ar" else ""
         arabic = any(b.text_direction == TextDirection.RTL for b in doc.blocks)
-        body: List[str] = [f"<h1>{title}</h1>", f'<p class="note">{html.escape(PRINT_REMINDER)}</p>']
+        body: List[str] = [f"<h1>{title}</h1>", f'<p class="note">{say("print_reminder")}</p>']
         for block in doc.blocks:
             body.append(self._block(block))
         spacing = options.line_spacing
@@ -152,7 +159,7 @@ class ReaderExporter(BaseExporter):
             f'<button type="button" data-spacing="{v}" aria-pressed="{str(abs(v - spacing) < 0.01).lower()}">{v:g}</button>'
             for v in (1.3, 1.5, 1.8))
         return f"""<!DOCTYPE html>
-<html lang="{html.escape(lang)}" data-theme="light">
+<html lang="{html.escape(lang)}"{page_dir} data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -163,24 +170,24 @@ class ReaderExporter(BaseExporter):
 </style>
 </head>
 <body>
-<div class="bar" role="toolbar" aria-label="Reading settings">
-  <div class="group" role="group" aria-label="Text size"><span class="label">Size</span>
-    <button type="button" id="smaller" aria-label="Smaller text">A&minus;</button>
+<div class="bar" role="toolbar" aria-label="{say("reader_settings")}">
+  <div class="group" role="group" aria-label="{say("text_size")}"><span class="label">{say("size")}</span>
+    <button type="button" id="smaller" aria-label="{say("smaller")}">A&minus;</button>
     <span id="size" aria-live="polite">{options.body_pt:g} pt</span>
-    <button type="button" id="larger" aria-label="Larger text">A+</button>
+    <button type="button" id="larger" aria-label="{say("larger")}">A+</button>
   </div>
-  <div class="group" role="group" aria-label="Line spacing"><span class="label">Spacing</span>{spacing_buttons}</div>
-  <div class="group" role="group" aria-label="Colours">
-    <button type="button" data-theme-choice="light" aria-pressed="true">Light</button>
-    <button type="button" data-theme-choice="sepia" aria-pressed="false">Sepia</button>
-    <button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
+  <div class="group" role="group" aria-label="{say("line_spacing")}"><span class="label">{say("spacing")}</span>{spacing_buttons}</div>
+  <div class="group" role="group" aria-label="{say("colours")}">
+    <button type="button" data-theme-choice="light" aria-pressed="true">{say("light")}</button>
+    <button type="button" data-theme-choice="sepia" aria-pressed="false">{say("sepia")}</button>
+    <button type="button" data-theme-choice="dark" aria-pressed="false">{say("dark")}</button>
   </div>
-  <div class="group" role="group" aria-label="Line length"><span class="label">Width</span>
-    <button type="button" data-width="28em" aria-pressed="false">Narrow</button>
-    <button type="button" data-width="38em" aria-pressed="true">Medium</button>
-    <button type="button" data-width="52em" aria-pressed="false">Wide</button>
+  <div class="group" role="group" aria-label="{say("line_length")}"><span class="label">{say("width")}</span>
+    <button type="button" data-width="28em" aria-pressed="false">{say("narrow")}</button>
+    <button type="button" data-width="38em" aria-pressed="true">{say("medium")}</button>
+    <button type="button" data-width="52em" aria-pressed="false">{say("wide")}</button>
   </div>
-  <div class="group"><button type="button" id="print">Print</button></div>
+  <div class="group"><button type="button" id="print">{say("print")}</button></div>
 </div>
 <main>
 {chr(10).join(part for part in body if part)}
@@ -194,7 +201,8 @@ class ReaderExporter(BaseExporter):
     def _text(self, text: str, block: Optional[Block] = None, offset: int = 0) -> str:
         parts = []
         for segment, tags in styled_segments(text, block.styles if block else [], offset):
-            escaped = html.escape(segment).replace(BLANK_TOKEN, '<span class="blank" aria-label="blank"></span>')
+            escaped = html.escape(segment).replace(
+                BLANK_TOKEN, f'<span class="blank" aria-label="{html.escape(label(self._lang, "blank"))}"></span>')
             escaped = escaped.replace("\n", "<br>")
             tag_map = {"b": "strong", "i": "em", "u": "u"}
             parts.append("".join(f"<{tag_map[t]}>" for t in tags) + escaped
@@ -213,11 +221,11 @@ class ReaderExporter(BaseExporter):
 
     def _notes(self, block: Block) -> str:
         out = []
-        note = reader_note(block)
+        note = reader_note(block, self._lang)
         if note:
             out.append(f'<p class="note">{html.escape(note)}</p>')
         if has_original_crop(block):
-            out.append(self._image(block, f"The original lines from page {block.source_page}"))
+            out.append(self._image(block, label(self._lang, "original_lines_alt", page=block.source_page)))
         return "".join(out)
 
     def _block(self, block: Block) -> str:
@@ -225,8 +233,8 @@ class ReaderExporter(BaseExporter):
         if block.type == BlockType.PAGE_MARKER:
             if not self._options.include_page_markers or block.page_marker is None:
                 return ""
-            label = page_label(block.page_marker, self._pages.get(block.page_marker))
-            return f'<p class="page" id="page-{block.page_marker}">{html.escape(label)}</p>'
+            text = page_label(block.page_marker, self._pages.get(block.page_marker), self._lang)
+            return f'<p class="page" id="page-{block.page_marker}">{html.escape(text)}</p>'
         if block.type in (BlockType.TITLE, BlockType.HEADING):
             level = 1 if block.type == BlockType.TITLE else max(1, min(3, block.level or 2))
             return f"<h{level}{d}>{self._text(block.text or '', block)}</h{level}>"
@@ -241,8 +249,8 @@ class ReaderExporter(BaseExporter):
                 inner = f'<span></span><span>{self._text(block.text or "", block)}</span>'
             return f'<div class="{" ".join(classes)}"{d}>{inner}</div>{self._notes(block)}'
         if block.type == BlockType.CAPTION:
-            label = caption_label(block)
-            prefix = f'<span class="label">{html.escape(label)}</span>' if label else ""
+            lead = caption_label(block, self._lang)
+            prefix = f'<span class="label">{html.escape(lead)}</span>' if lead else ""
             return f'<p class="caption"{d}>{prefix}{self._text(block.text or "", block)}</p>'
         if block.type == BlockType.QUOTE:
             return f"<blockquote{d}>{self._text(block.text or '', block)}</blockquote>"
@@ -255,8 +263,8 @@ class ReaderExporter(BaseExporter):
             return self._table(block)
         if block.type == BlockType.IMAGE and block.image_asset:
             asset = block.image_asset
-            alt = asset.alt_text or f"Picture from page {block.source_page}"
-            note = reader_note(block) if is_retained_page(block) else None
+            alt = asset.alt_text or label(self._lang, "picture_alt", page=block.source_page)
+            note = reader_note(block, self._lang) if is_retained_page(block) else None
             prefix = f'<p class="note">{html.escape(note)}</p>' if note else ""
             return prefix + self._image(block, alt)
         return f"<p{d}>{self._text(block.text or '', block)}</p>{self._notes(block)}"
@@ -266,17 +274,18 @@ class ReaderExporter(BaseExporter):
         d = self._dir(block)
         out = []
         fit = evaluate_table_fit(table, available_width=520, font_pt=14.0, min_readable_pt=14.0)
-        for note in dict.fromkeys(n for n in (reader_note(block), fit.warning) if n):
+        for note in dict.fromkeys(n for n in (reader_note(block, self._lang), table_note(fit, self._lang)) if n):
             out.append(f'<p class="note">{html.escape(note)}</p>')
         if block.image_asset:
-            out.append(self._image(block, block.image_asset.alt_text or f"Original table from page {block.source_page}"))
+            out.append(self._image(block, block.image_asset.alt_text
+                                   or label(self._lang, "table_alt", page=block.source_page)))
         if fit.tier == TableTier.LINEARIZE:
             if table.caption:
                 out.append(f'<p class="caption"{d}>{self._text(table.caption)}</p>')
             for lead, details in table_as_entries(table):
                 rows = "".join(
-                    f'<p class="detail">{"<strong>" + html.escape(label) + ":</strong> " if label else ""}{self._text(value)}</p>'
-                    for label, value in details)
+                    f'<p class="detail">{"<strong>" + html.escape(heading) + ":</strong> " if heading else ""}{self._text(value)}</p>'
+                    for heading, value in details)
                 out.append(f'<div class="entry"{d}><p class="lead">{self._text(lead)}</p>{rows}</div>')
             return "".join(out)
         parts = fit.split_tables if fit.tier == TableTier.SPLIT and fit.split_tables else [table]

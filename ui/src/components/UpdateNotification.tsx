@@ -94,7 +94,7 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
           <div style={{ fontWeight: 700, fontSize: '1.05rem', color: 'var(--text-primary)' }}>
             {t('update.available', { version: updateInfo.latestVersion })}
           </div>
-          <div style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+          <div style={{ color: 'var(--text-secondary)', marginTop: '2px' }}>
             {t('update.installed', { version: updateInfo.currentVersion })}
           </div>
         </div>
@@ -161,7 +161,7 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
       </div>
 
       {updateStatus && (
-        <div style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }} aria-live="polite">
+        <div style={{ color: 'var(--text-secondary)' }} aria-live="polite">
           {updateStatus}
         </div>
       )}
@@ -175,7 +175,6 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
             border: '1px solid var(--border-color)',
             maxHeight: '200px',
             overflowY: 'auto',
-            fontSize: '0.9rem',
             whiteSpace: 'pre-wrap',
             color: 'var(--text-primary)',
           }}

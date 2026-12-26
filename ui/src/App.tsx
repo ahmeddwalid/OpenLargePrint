@@ -14,10 +14,12 @@ import { UpdateNotification } from './components/UpdateNotification';
 import { sidecar } from './api/sidecarClient';
 import { UpdateInfo, checkForUpdates, isUpdateDismissed } from './api/update-checker';
 import { loadSettings, proposedOutputPath, saveSettings, SavedSettings } from './api/settings';
+import { applyInterfaceSize, InterfaceSize, loadInterfaceSize, saveInterfaceSize } from './api/interfaceSize';
 import { useI18n } from './i18n/i18n';
 import { describeEngineError } from './i18n/engineText';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import {
+  APP_THEMES,
   AppTheme,
   ConversionSettings,
   DocumentIR,
@@ -64,8 +66,8 @@ export const App: React.FC = () => {
   // Theme State (A11Y-004)
   const [theme, setTheme] = useState<AppTheme>(() => {
     const saved = localStorage.getItem('openlargeprint_theme');
-    if (saved === 'auto' || saved === 'light' || saved === 'sepia' || saved === 'dark') {
-      return saved;
+    if ((APP_THEMES as readonly string[]).includes(saved ?? '')) {
+      return saved as AppTheme;
     }
     return 'sepia';
   });
@@ -108,6 +110,13 @@ export const App: React.FC = () => {
   useEffect(() => {
     setRecentDocs(loadRecentDocs());
   }, []);
+
+  // Interface size (A11Y-002): applied at start and whenever it changes.
+  const [interfaceSize, setInterfaceSize] = useState<InterfaceSize>(loadInterfaceSize);
+  useEffect(() => {
+    void applyInterfaceSize(interfaceSize);
+    saveInterfaceSize(interfaceSize);
+  }, [interfaceSize]);
 
   // Synchronize theme to document element and persist preference
   useEffect(() => {
@@ -393,7 +402,12 @@ export const App: React.FC = () => {
         </div>
 
         <div className="header-controls">
-          <SettingsMenu theme={theme} onThemeChange={setTheme} />
+          <SettingsMenu
+            theme={theme}
+            onThemeChange={setTheme}
+            interfaceSize={interfaceSize}
+            onInterfaceSizeChange={setInterfaceSize}
+          />
         </div>
       </header>
 

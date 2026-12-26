@@ -86,7 +86,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
       const result = await onRetry(currentItem);
       setRetryResult(result || t('review.retry_failed'));
     } catch {
-      setRetryResult('Recognition could not be repeated. Your current correction is unchanged.');
+      setRetryResult(t('review.retry_failed'));
     } finally {
       setIsRetrying(false);
     }

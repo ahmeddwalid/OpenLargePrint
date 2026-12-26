@@ -96,10 +96,13 @@ def _coverage(font_name: str) -> frozenset:
         return frozenset()
 
 
-def markup(text: str, fonts: Optional[FontSet] = None) -> str:
-    """Escape text for a ReportLab paragraph, switching font for missing glyphs."""
+def markup(text: str, fonts: Optional[FontSet] = None, base: Optional[str] = None) -> str:
+    """Escape text for a ReportLab paragraph, switching font for glyphs ``base`` lacks.
+
+    ``base`` is the paragraph's own font (the regular face unless given).
+    """
     fonts = fonts or output_fonts()
-    covered = _coverage(fonts.regular)
+    covered = _coverage(base or fonts.regular)
     if not covered:
         return escape(text)
     fallback = _coverage(fonts.fallback)

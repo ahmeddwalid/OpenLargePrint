@@ -166,13 +166,18 @@ def test_arabic_paragraph_lines_stay_in_reading_order(tmp_path):
     textpage = page.get_textpage()
     chars = [(textpage.get_charbox(i), textpage.get_text_range(i, 1)) for i in range(textpage.count_chars())]
     lines = {}
+    reminder_rows = []
     for (left, bottom, right, top), ch in chars:
+        row = round((top + bottom) / 2 / 8)
+        if ch in "«»%":
+            reminder_rows.append(row)  # the print reminder above the text, in Arabic too
         if ch.strip() and any("؀" <= c <= "ۿ" or c.isascii() for c in ch):
-            lines.setdefault(round((top + bottom) / 2 / 8), []).append((left, ch))
+            lines.setdefault(row, []).append((left, ch))
     def arabic(ch):
         return "\u0600" <= ch <= "\u06ff" or "\ufb50" <= ch <= "\ufeff"
 
-    body = [sorted(v) for k, v in sorted(lines.items(), reverse=True) if any(arabic(c) for _, c in v)]
+    body = [sorted(v) for k, v in sorted(lines.items(), reverse=True)
+            if k < min(reminder_rows) and any(arabic(c) for _, c in v)]
     assert len(body) >= 2, "the paragraph should wrap onto several lines"
 
     painted = ["".join(ch for _, ch in line) for line in body]  # each line left to right
@@ -181,3 +186,24 @@ def test_arabic_paragraph_lines_stay_in_reading_order(tmp_path):
     civil = next(line for line in body if any(ch == "C" for _, ch in line))
     left_to_right = "".join(ch for _, ch in civil)
     assert "CivilCode2024" in left_to_right.replace(" ", "")
+
+
+def test_arabic_text_is_set_in_the_arabic_font(tmp_path: Path):
+    """Arabic lines are measured and painted in Noto Sans Arabic, never the wider fallback face."""
+    import pikepdf
+    from openlargeprint.ir.models import (Block, BlockType, DocumentIR, DocumentMetadata, PageClassification,
+                                          PageMetadata, TextDirection)
+
+    text = "يخضع هذا العقد لأحكام القانون المدني المصري، ولا يجوز تعديله إلا باتفاق الطرفين."
+    doc = DocumentIR(
+        metadata=DocumentMetadata(title="Arabic", page_count=1),
+        pages=[PageMetadata(page_number=1, width=595, height=842, classification=PageClassification.NATIVE)],
+        blocks=[Block(id="ar", type=BlockType.PARAGRAPH, text=text, source_page=1, language="ar",
+                      text_direction=TextDirection.RTL)],
+    )
+    out = tmp_path / "arabic.pdf"
+    PdfExporter().export(doc, out, ExportOptions(include_page_markers=False))
+    with pikepdf.open(out) as pdf:
+        fonts = [str(font.BaseFont) for font in pdf.pages[0].Resources.Font.values()]
+    assert any("NotoSansArabic" in name for name in fonts)
+    assert not any("DejaVu" in name for name in fonts)

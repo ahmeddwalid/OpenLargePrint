@@ -15,10 +15,14 @@ const ar: Record<string, string> = {
   'theme.light': 'فاتح',
   'theme.auto': 'حسب إعدادات الحاسوب',
   'theme.dark': 'داكن',
+  'theme.contrast-yellow': 'أصفر على أسود (تباين عالٍ)',
+  'theme.contrast-white': 'أبيض على أسود (تباين عالٍ)',
 
   // Direction toggle
 
   // Language selector
+  'settings.interface_size': 'حجم الواجهة',
+  'settings.interface_size_help': 'يكبّر شاشات البرنامج نفسها. يعمل أيضًا Ctrl + وCtrl -. حجم نص المستند يُضبط على حدة.',
   'lang.label': 'اللغة',
   'lang.en': 'English',
   'lang.ar': 'العربية',
@@ -57,6 +61,7 @@ const ar: Record<string, string> = {
   'format.docx_detail': 'قابل للتعديل',
   'format.html': 'صفحة قراءة',
   'format.html_detail': 'للقراءة على الشاشة مع تغيير الحجم في أي وقت',
+  'format.help': 'مع قارئ الشاشة، اختر مستند Word أو صفحة القراءة: العناوين فيهما معلّمة لقارئ الشاشة، أما في ملف PDF فلا.',
 
   // Export location
 
@@ -184,7 +189,7 @@ const ar: Record<string, string> = {
   'settings.version': 'OpenLargePrint {version}',
   'reader.in_picture': 'في الصورة:',
   'reader.page_marker': 'الصفحة الأصلية {page}',
-  'reader.page_marker_printed': 'الصفحة الأصلية {page} (المطبوعة {printed})',
+  'reader.page_marker_printed': 'الصفحة الأصلية {page} (رقمها المطبوع {printed})',
   'reader.font_serif': 'Georgia (بخطوط مذيّلة)',
   'reader.width_label': 'العرض',
   'reader.width_aria': 'عرض سطر القراءة',

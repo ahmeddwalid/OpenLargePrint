@@ -18,7 +18,7 @@ jobs:
     name: Version numbers agree
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: python3 packaging/check_versions.py
 
   python-tests:
@@ -27,11 +27,11 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest]
-        python-version: ['3.11', '3.12']
+        python-version: ['3.11', '3.12', '3.13']
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install uv
-        uses: astral-sh/setup-uv@v4
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           enable-cache: true
       - name: Install Python ${{ matrix.python-version }}
@@ -39,7 +39,7 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked --dev --extra dev --python ${{ matrix.python-version }}
       - name: Cache pinned models
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: src/openlargeprint/models/weights
           key: models-${{ hashFiles('src/openlargeprint/models/manifest.py') }}
@@ -49,7 +49,7 @@ jobs:
         run: uv run pytest tests/ --cov=openlargeprint --cov-report=xml -v
       - name: Upload coverage
         if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: coverage-report
           path: coverage.xml
@@ -58,9 +58,9 @@ jobs:
     name: Benchmark Corpus Gate (QA-001)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install uv
-        uses: astral-sh/setup-uv@v4
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           enable-cache: true
       - name: Install Python 3.12
@@ -68,7 +68,7 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked --dev --extra dev --python 3.12
       - name: Cache pinned models
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: src/openlargeprint/models/weights
           key: models-${{ hashFiles('src/openlargeprint/models/manifest.py') }}
@@ -77,14 +77,22 @@ jobs:
       # The corpus is a gate, not a metric dump: a case that loses text, pages,
       # a table, or images fails the build instead of being reported as a pass.
       - name: Compare the corpus against per-case expectations
-        run: uv run python -m openlargeprint.cli benchmark --fail-on-mismatch
+        run: uv run python -m openlargeprint.cli benchmark --fail-on-mismatch --out-dir benchmark-results
+      # The converted files and report.json show what each case actually produced.
+      - name: Keep the benchmark outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results
+          path: benchmark-results
+          retention-days: 14
 
   frontend-check:
     name: Frontend TypeScript Check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '20'
           cache: 'npm'
@@ -103,7 +111,7 @@ jobs:
       matrix:
         os: [ubuntu-22.04, windows-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       # cargo only checks that the sidecar file exists; the release workflow builds
       # and tests the real engine on both systems.
       - name: Placeholder engine binary for cargo
@@ -115,7 +123,7 @@ jobs:
             *) touch src-tauri/binaries/openlargeprint-sidecar-x86_64-unknown-linux-gnu ;;
           esac
       - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
         with:
           components: clippy
       - name: Install Linux desktop libraries
@@ -135,9 +143,9 @@ jobs:
     name: SBOM License Inventory Check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install uv
-        uses: astral-sh/setup-uv@v4
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           enable-cache: true
       - name: Install Python
@@ -151,9 +159,9 @@ jobs:
     name: Offline Zero-Network Verification (SEC-009)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install uv
-        uses: astral-sh/setup-uv@v4
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           enable-cache: true
       - name: Install Python
@@ -161,7 +169,7 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked --dev --extra dev --python 3.12
       - name: Cache pinned models
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: src/openlargeprint/models/weights
           key: models-${{ hashFiles('src/openlargeprint/models/manifest.py') }}
@@ -174,8 +182,8 @@ jobs:
     name: Frontend Vitest Suite
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '20'
           cache: 'npm'
