@@ -96,6 +96,15 @@ const RichText: React.FC<{
   return <>{pieces}</>;
 };
 
+/**
+ * A block's own language and direction, so Arabic text reads right to left in an
+ * English interface and English text left to right in an Arabic one (LANG-001,
+ * A11Y-005). Blocks saved before direction was kept fall back to the browser's guess.
+ */
+function textAttrs(block: DocumentBlock): { dir: 'ltr' | 'rtl' | 'auto'; lang?: string } {
+  return { dir: block.text_direction ?? 'auto', lang: block.language || undefined };
+}
+
 /** Plain-language note under a block that needs checking against the original. */
 const BlockNote: React.FC<{ block: DocumentBlock }> = ({ block }) => {
   const warning = block.warnings?.[0];
@@ -112,30 +121,21 @@ const HeadingBlock: React.FC<{
   searchQuery?: string;
   isActiveMatch?: boolean;
   styles?: InlineStyle[];
-}> = ({ id, level = 1, fontSize, text = '', className, searchQuery = '', isActiveMatch = false, styles }) => {
+  textProps?: ReturnType<typeof textAttrs>;
+}> = ({ id, level = 1, fontSize, text = '', className, searchQuery = '', isActiveMatch = false, styles, textProps }) => {
   const boundedLevel = Math.min(6, Math.max(1, level));
+  const Tag = `h${boundedLevel}` as 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
   const style: React.CSSProperties = {
     marginTop: '1.2em',
     marginBottom: '0.6em',
     fontSize: `${fontSize / 12 * (boundedLevel === 1 ? 1.4 : 1.2)}rem`,
     fontWeight: 700,
   };
-  const content = <RichText text={text} styles={styles} searchQuery={searchQuery} isActiveMatch={isActiveMatch} />;
-
-  switch (boundedLevel) {
-    case 1:
-      return <h1 id={id} tabIndex={-1} className={className} style={style}>{content}</h1>;
-    case 2:
-      return <h2 id={id} tabIndex={-1} className={className} style={style}>{content}</h2>;
-    case 3:
-      return <h3 id={id} tabIndex={-1} className={className} style={style}>{content}</h3>;
-    case 4:
-      return <h4 id={id} tabIndex={-1} className={className} style={style}>{content}</h4>;
-    case 5:
-      return <h5 id={id} tabIndex={-1} className={className} style={style}>{content}</h5>;
-    default:
-      return <h6 id={id} tabIndex={-1} className={className} style={style}>{content}</h6>;
-  }
+  return (
+    <Tag id={id} tabIndex={-1} className={className} style={style} {...textProps}>
+      <RichText text={text} styles={styles} searchQuery={searchQuery} isActiveMatch={isActiveMatch} />
+    </Tag>
+  );
 };
 
 export const ReaderView: React.FC<ReaderViewProps> = ({
@@ -865,9 +865,10 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                       type="button"
                       className="reader-outline-item-btn"
                       onClick={() => handleJumpToOutline(item.id, item.source_page)}
-                      style={{ paddingLeft: indent }}
+                      style={{ paddingInlineStart: indent }}
                     >
                       <span
+                        {...textAttrs(item)}
                         style={{
                           fontWeight: isHeading && level <= 2 ? 700 : 400,
                           overflow: 'hidden',
@@ -920,6 +921,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   className={speakingClass}
                   searchQuery={searchQuery}
                   isActiveMatch={isSearchMatch}
+                  textProps={textAttrs(block)}
                 />
               );
             }
@@ -931,6 +933,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   id={block.id}
                   tabIndex={-1}
                   className={speakingClass}
+                  {...textAttrs(block)}
                   style={{
                     overflowX: 'auto',
                     margin: '1.5em 0',
@@ -942,7 +945,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                     {block.caption && (
                       <caption
                         style={{
-                          textAlign: 'left',
+                          textAlign: 'start',
                           padding: '8px',
                           fontWeight: 700,
                           backgroundColor: 'var(--bg-surface-raised)',
@@ -970,8 +973,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                                 key={cIdx}
                                 style={{
                                   padding: '12px 16px',
-                                  textAlign: 'left',
-                                  borderRight: '1px solid var(--border-color)',
+                                  textAlign: 'start',
+                                  borderInlineEnd: '1px solid var(--border-color)',
                                   fontWeight: 700,
                                 }}
                               >
@@ -986,8 +989,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                                 key={cIdx}
                                 style={{
                                   padding: '12px 16px',
-                                  textAlign: 'left',
-                                  borderRight: '1px solid var(--border-color)',
+                                  textAlign: 'start',
+                                  borderInlineEnd: '1px solid var(--border-color)',
                                   fontWeight: 400,
                                 }}
                               >
@@ -1059,6 +1062,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   />
                   {block.caption && (
                     <figcaption
+                      {...textAttrs(block)}
                       style={{
                         fontSize: '0.85em',
                         fontStyle: 'italic',
@@ -1087,6 +1091,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   tabIndex={-1}
                   role="doc-footnote"
                   className={speakingClass}
+                  {...textAttrs(block)}
                   style={{
                     fontSize: '0.85em',
                     fontStyle: 'italic',
@@ -1115,6 +1120,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   id={block.id}
                   tabIndex={-1}
                   className={[block.role === 'page_note' ? 'reader-note' : 'reader-aside', speakingClass].filter(Boolean).join(' ')}
+                  {...textAttrs(block)}
                 >
                   <RichText
                     text={block.text || ''}
@@ -1134,6 +1140,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   id={block.id}
                   tabIndex={-1}
                   className={speakingClass}
+                  {...textAttrs(block)}
                   style={{
                     fontStyle: 'italic',
                     fontSize: '0.9em',
@@ -1160,9 +1167,10 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   id={block.id}
                   tabIndex={-1}
                   className={speakingClass}
+                  {...textAttrs(block)}
                   style={{
-                    borderLeft: '4px solid var(--border-color)',
-                    paddingLeft: '16px',
+                    borderInlineStart: '4px solid var(--border-color)',
+                    paddingInlineStart: '16px',
                     margin: '1em 0',
                     fontStyle: 'italic',
                     color: 'var(--text-muted)',
@@ -1190,6 +1198,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   id={block.id}
                   tabIndex={-1}
                   className={['reader-item', block.role === 'dialogue' ? 'dialogue' : '', speakingClass].filter(Boolean).join(' ')}
+                  {...textAttrs(block)}
                   style={{ marginInlineStart: `${Math.min(4, block.indent_level || 0) * 1.6}em` }}
                 >
                   <span className="reader-item-marker">{marker ?? ''}</span>
@@ -1213,6 +1222,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 id={block.id}
                 tabIndex={-1}
                 className={speakingClass}
+                {...textAttrs(block)}
                 style={{ marginBottom: '1em', whiteSpace: 'pre-line' }}
               >
                 <RichText

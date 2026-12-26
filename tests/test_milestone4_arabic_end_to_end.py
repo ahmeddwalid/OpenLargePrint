@@ -111,7 +111,9 @@ def test_milestone4_arabic_end_to_end(tmp_path: Path):
     assert pytest.approx(h, 1.0) == 841.89  # True A4 height
 
     pdf_text = page.get_textpage().get_text_range()
-    assert "print at 100% (actual size)" in pdf_text
+    # The print-at-100% reminder is in the book's language (OUT-009, LANG-001).
+    assert "100" in pdf_text and "اطبع" in pdf_text
+    assert "print at 100%" not in pdf_text
     # Arabic content rendered and present
     assert "ISO 27001" in pdf_text or "27001" in pdf_text
 

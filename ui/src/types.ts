@@ -46,6 +46,9 @@ export interface DocumentBlock {
   /** Finer meaning: "figure_text", "dialogue", "page_note", "contents", ... */
   role?: string | null;
   styles?: InlineStyle[];
+  /** The block's own language and direction, kept from extraction (LANG-001). */
+  language?: string;
+  text_direction?: 'ltr' | 'rtl';
 }
 
 export interface PageInfo {
