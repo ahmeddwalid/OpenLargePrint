@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppTheme, DocumentBlock, DocumentIR, InlineStyle } from '../types';
+import { APP_THEMES, AppTheme, DocumentBlock, DocumentIR, InlineStyle } from '../types';
 import { sidecar } from '../api/sidecarClient';
 import { useI18n } from '../i18n/i18n';
 
@@ -373,7 +373,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             border: '1px solid var(--success-border)',
             borderRadius: 'var(--radius-md)',
             color: 'var(--success-text)',
-            fontSize: '0.9375rem',
             marginBottom: '8px',
           }}
         >
@@ -382,7 +381,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             <span
               style={{
                 fontFamily: 'Consolas, monospace',
-                fontSize: '0.8125rem',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
@@ -398,7 +396,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               type="button"
               className="primary-btn"
               onClick={() => sidecar.openPathInSystem(exportedFilePath)}
-              style={{ minHeight: '48px', padding: '6px 14px', fontSize: '0.875rem' }}
+              style={{ minHeight: '48px', padding: '6px 14px' }}
             >
               {t('file.open_file')}
             </button>
@@ -406,7 +404,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               type="button"
               className="secondary-btn"
               onClick={() => sidecar.revealInFolder(exportedFilePath)}
-              style={{ minHeight: '48px', padding: '6px 14px', fontSize: '0.875rem' }}
+              style={{ minHeight: '48px', padding: '6px 14px' }}
             >
               {t('file.show_in_folder')}
             </button>
@@ -543,7 +541,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
         {/* Text Size Adjustment */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span style={{ fontWeight: 600, fontSize: '0.9375rem' }}>{t('reader.text_size')}</span>
+          <span style={{ fontWeight: 600 }}>{t('reader.text_size')}</span>
           <button
             type="button"
             className="secondary-btn"
@@ -569,7 +567,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
         {/* Font Family Selection */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <label htmlFor="reader-font-select" style={{ fontWeight: 600, fontSize: '0.9375rem' }}>
+          <label htmlFor="reader-font-select" style={{ fontWeight: 600 }}>
             {t('reader.font_label')}
           </label>
           <select
@@ -594,7 +592,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
         {/* Spacing Selection */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <label htmlFor="line-spacing-select" style={{ fontWeight: 600, fontSize: '0.9375rem' }}>
+          <label htmlFor="line-spacing-select" style={{ fontWeight: 600 }}>
             {t('reader.spacing_label')}
           </label>
           <select
@@ -619,7 +617,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
         {/* Reading Width Selection */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <label htmlFor="reading-width-select" style={{ fontWeight: 600, fontSize: '0.9375rem' }}>
+          <label htmlFor="reading-width-select" style={{ fontWeight: 600 }}>
             {t('reader.width_label')}
           </label>
           <select
@@ -645,7 +643,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
         {/* Theme Selection */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <label htmlFor="theme-select" style={{ fontWeight: 600, fontSize: '0.9375rem' }}>
+          <label htmlFor="theme-select" style={{ fontWeight: 600 }}>
             {t('theme.label')}
           </label>
           <select
@@ -661,10 +659,9 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               borderRadius: 'var(--radius-sm)',
             }}
           >
-            <option value="sepia">{t('theme.sepia')}</option>
-            <option value="light">{t('theme.light')}</option>
-            <option value="dark">{t('theme.dark')}</option>
-            <option value="auto">{t('theme.auto')}</option>
+            {APP_THEMES.map((value) => (
+              <option key={value} value={value}>{t(`theme.${value}`)}</option>
+            ))}
           </select>
         </div>
 
@@ -712,7 +709,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
         {pages.length > 1 && (
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <label htmlFor="page-jump-select" style={{ fontWeight: 600, fontSize: '0.9375rem' }}>
+            <label htmlFor="page-jump-select" style={{ fontWeight: 600 }}>
               {t('reader.page_label')}
             </label>
             <select
@@ -848,7 +845,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 className="secondary-btn"
                 onClick={() => setShowOutline(false)}
                 aria-label="Close contents"
-                style={{ minHeight: '36px', padding: '2px 8px', fontSize: '0.8125rem' }}
+                style={{ minHeight: '48px', minWidth: '48px', padding: '2px 8px' }}
               >
                 ✕
               </button>
@@ -880,7 +877,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                         {item.text || `Page ${item.source_page}`}
                       </span>
                       {item.source_page && (
-                        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                        <span style={{ color: 'var(--text-muted)' }}>
                           p.{item.source_page}
                         </span>
                       )}

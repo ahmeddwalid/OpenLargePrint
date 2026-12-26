@@ -6,7 +6,9 @@
 export type TextSize = 18 | 20 | 24 | 28;
 export type PaperSize = 'A4' | 'A3';
 export type OutputFormat = 'pdf' | 'docx' | 'html' | 'searchable_pdf';
-export type AppTheme = 'auto' | 'light' | 'sepia' | 'dark';
+/** Colour themes, in the order they are offered. The two high-contrast themes are for readers who need the most contrast (A11Y-004). */
+export const APP_THEMES = ['sepia', 'light', 'dark', 'contrast-yellow', 'contrast-white', 'auto'] as const;
+export type AppTheme = (typeof APP_THEMES)[number];
 
 export interface ImageAsset {
   asset_id?: string;

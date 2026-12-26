@@ -15,10 +15,14 @@ const en: Record<string, string> = {
   'theme.light': 'Light',
   'theme.auto': 'Follow the computer',
   'theme.dark': 'Dark',
+  'theme.contrast-yellow': 'Yellow on black (high contrast)',
+  'theme.contrast-white': 'White on black (high contrast)',
 
   // Direction toggle
 
   // Language selector
+  'settings.interface_size': 'Interface size',
+  'settings.interface_size_help': 'Makes the screens of this app larger. Ctrl + and Ctrl - do the same. The text size of your document is set separately.',
   'lang.label': 'Language',
   'lang.en': 'English',
   'lang.ar': 'العربية',

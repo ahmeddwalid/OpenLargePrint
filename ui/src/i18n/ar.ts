@@ -15,10 +15,14 @@ const ar: Record<string, string> = {
   'theme.light': 'فاتح',
   'theme.auto': 'حسب إعدادات الحاسوب',
   'theme.dark': 'داكن',
+  'theme.contrast-yellow': 'أصفر على أسود (تباين عالٍ)',
+  'theme.contrast-white': 'أبيض على أسود (تباين عالٍ)',
 
   // Direction toggle
 
   // Language selector
+  'settings.interface_size': 'حجم الواجهة',
+  'settings.interface_size_help': 'يكبّر شاشات البرنامج نفسها. يعمل أيضًا Ctrl + وCtrl -. حجم نص المستند يُضبط على حدة.',
   'lang.label': 'اللغة',
   'lang.en': 'English',
   'lang.ar': 'العربية',
