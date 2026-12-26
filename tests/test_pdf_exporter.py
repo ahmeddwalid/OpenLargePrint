@@ -188,6 +188,39 @@ def test_arabic_paragraph_lines_stay_in_reading_order(tmp_path):
     assert "CivilCode2024" in left_to_right.replace(" ", "")
 
 
+def test_pdf_has_bookmarks_for_headings_and_original_pages(tmp_path: Path):
+    """Long books can be moved around from the viewer's bookmarks (OUT-010)."""
+    import pikepdf
+    from openlargeprint.ir.models import Block, BlockType, DocumentIR, DocumentMetadata
+
+    blocks = []
+    for page, (chapter, section) in enumerate([("Part One", "Offer"), (None, "Acceptance"), ("Part Two", None)], 1):
+        blocks.append(Block(id=f"m{page}", type=BlockType.PAGE_MARKER, source_page=page, page_marker=page))
+        if chapter:
+            blocks.append(Block(id=f"c{page}", type=BlockType.HEADING, level=1, text=chapter, source_page=page))
+        if section:
+            blocks.append(Block(id=f"s{page}", type=BlockType.HEADING, level=3, text=section, source_page=page))
+        blocks.append(Block(id=f"p{page}", type=BlockType.PARAGRAPH, text="Body text. " * 40, source_page=page))
+    doc = DocumentIR(metadata=DocumentMetadata(title="Contract Law", page_count=3), blocks=blocks)
+    out = tmp_path / "book.pdf"
+    PdfExporter().export(doc, out, ExportOptions())
+
+    with pikepdf.open(out) as pdf:
+        assert pdf.Root.ViewerPreferences.DisplayDocTitle is True
+        with pdf.open_outline() as outline:
+            def tree(items):
+                return [(str(item.title), tree(item.children)) for item in items]
+            # Headings nest by level; each original page sits under the heading it starts in.
+            assert tree(outline.root) == [
+                ("Original page 1", []),
+                ("Part One", [
+                    ("Offer", [("Original page 2", [])]),
+                    ("Acceptance", [("Original page 3", [])]),
+                ]),
+                ("Part Two", []),
+            ]
+
+
 def test_arabic_text_is_set_in_the_arabic_font(tmp_path: Path):
     """Arabic lines are measured and painted in Noto Sans Arabic, never the wider fallback face."""
     import pikepdf
