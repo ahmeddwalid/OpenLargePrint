@@ -61,6 +61,7 @@ const ar: Record<string, string> = {
   'format.docx_detail': 'قابل للتعديل',
   'format.html': 'صفحة قراءة',
   'format.html_detail': 'للقراءة على الشاشة مع تغيير الحجم في أي وقت',
+  'format.help': 'مع قارئ الشاشة، اختر مستند Word أو صفحة القراءة: العناوين فيهما معلّمة لقارئ الشاشة، أما في ملف PDF فلا.',
 
   // Export location
 

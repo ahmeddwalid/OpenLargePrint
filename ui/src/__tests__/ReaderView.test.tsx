@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ReaderView } from '../components/ReaderView';
@@ -167,7 +167,10 @@ describe('ReaderView', () => {
     expect(screen.getByText(/2 of 2/i)).toBeInTheDocument();
   });
 
-  it('exposes local text-to-speech controls (OUT-002, A11Y-002)', async () => {
+  it('offers read aloud only when the system has a voice (OUT-002, A11Y-002)', async () => {
+    let voices: { lang: string }[] = [];
+    const synth = Object.assign(new EventTarget(), { getVoices: () => voices, cancel: vi.fn() });
+    vi.stubGlobal('speechSynthesis', synth);
     render(
       <ReaderView
         documentIR={docIR}
@@ -178,9 +181,15 @@ describe('ReaderView', () => {
         onExport={vi.fn()}
       />
     );
+    expect(screen.queryByRole('button', { name: /read aloud/i })).toBeNull();
 
-    const ttsBtn = screen.getByRole('button', { name: /read aloud/i });
-    expect(ttsBtn).toBeInTheDocument();
+    // Browsers often fill the voice list in after the page has loaded.
+    voices = [{ lang: 'en-US' }];
+    act(() => {
+      synth.dispatchEvent(new Event('voiceschanged'));
+    });
+    expect(screen.getByRole('button', { name: /read aloud/i })).toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 
   it('renders source markers, emphasis, blanks, notes and picture text like the exports (IR 1.1)', () => {
