@@ -16,7 +16,6 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
     <section
       className="progress-container"
       aria-labelledby="progress-title"
-      role="region"
     >
       <div className="progress-header">
         <div>

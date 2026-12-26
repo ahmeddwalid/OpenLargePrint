@@ -196,21 +196,18 @@ export const FilePicker: React.FC<FilePickerProps> = ({
       />
 
       {!selectedFile ? (
-        <div
+        // One large button: the whole area opens the file dialog and takes drops,
+        // with a single tab stop (A11Y-004). A button inside a button is announced
+        // badly by screen readers.
+        <button
+          type="button"
           className={`dropzone ${isDragOver ? 'active' : ''}`}
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
           onClick={triggerFileInput}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              triggerFileInput();
-            }
-          }}
-          tabIndex={0}
-          role="button"
-          aria-label="Drag and drop a PDF, Word, or PowerPoint document here, or press enter to browse files"
+          aria-labelledby="dropzone-prompt"
+          aria-describedby="dropzone-help"
         >
           <svg
             width="40"
@@ -229,21 +226,10 @@ export const FilePicker: React.FC<FilePickerProps> = ({
             <line x1="12" y1="18" x2="12" y2="12" />
             <polyline points="9 15 12 12 15 15" />
           </svg>
-          <p className="dropzone-prompt">
-            {isDragOver ? t('file.dropzone_prompt') : t('file.dropzone_prompt')}
-          </p>
-          <p className="dropzone-help">{t('file.dropzone_help')}</p>
-          <button
-            type="button"
-            className="secondary-btn"
-            onClick={(e) => {
-              e.stopPropagation();
-              triggerFileInput();
-            }}
-          >
-            {t('file.browse_button')}
-          </button>
-        </div>
+          <span id="dropzone-prompt" className="dropzone-prompt">{t('file.dropzone_prompt')}</span>
+          <span id="dropzone-help" className="dropzone-help">{t('file.dropzone_help')}</span>
+          <span className="dropzone-browse">{t('file.browse_button')}</span>
+        </button>
       ) : (
         <div className="file-badge">
           <div className="file-info">

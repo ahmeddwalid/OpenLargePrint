@@ -124,6 +124,13 @@ cd ui
 npm run build
 ```
 
+Check the interface for accessibility mistakes (missing labels, wrong roles):
+
+```bash
+cd ui
+npm run lint
+```
+
 ### Rust Desktop Shell
 
 Verify Rust code compilation:
