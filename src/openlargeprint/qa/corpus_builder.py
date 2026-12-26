@@ -287,7 +287,9 @@ class BenchmarkCorpusBuilder:
         gt_text = "Affidavit of Execution"
         img = Image.new("RGB", (700, 900), color=(255, 255, 255))
         draw = ImageDraw.Draw(img)
-        draw.text((100, 100), gt_text, fill=(0, 0, 0))
+        # Real body-text size: the tiny default bitmap font at this page width
+        # cannot be read even upright, which tested low resolution, not skew.
+        draw.text((100, 100), gt_text, font=ImageFont.load_default(size=28), fill=(0, 0, 0))
         # Rotate image slightly to simulate skew
         skewed = img.rotate(3.5, resample=Image.BICUBIC, fillcolor=(255, 255, 255))
         out_path = self._save_image_as_pdf(skewed, out_path)
@@ -377,23 +379,24 @@ class BenchmarkCorpusBuilder:
 #: Expected structural properties per corpus case (QA-001). Keys must match build_all().
 #: Values are derived from what each fixture actually draws, so a mismatch means the
 #: pipeline lost text, pages, a table, or an image rather than that a number drifted.
-#: Scanned fixtures carry no drawn text: their recognition quality is measured through
-#: CER/WER against a reference transcript, not through keyword presence.
+#: Recognised (scanned) fixtures carry a character error rate ceiling ("max_cer")
+#: against their reference transcript, so a page whose text comes out wrong fails
+#: the gate instead of passing on its page count alone.
 CASE_EXPECTATIONS: Dict[str, Dict[str, object]] = {
     "born_digital_english": {"page_count": 1, "keywords": ["mutual assent", "consideration"]},
     "two_column_law": {"page_count": 1, "keywords": ["plaintiff", "jurisdiction"]},
     "legal_footnotes": {"page_count": 1, "keywords": ["promissory estoppel"]},
     "mixed_bidi": {"page_count": 1},
     "images_captions": {"page_count": 1, "keywords": ["Patent Exhibit A"], "has_images": True},
-    "mixed_digital_scan": {"page_count": 2, "keywords": ["Digital cover page"]},
+    "mixed_digital_scan": {"page_count": 2, "keywords": ["Digital cover page"], "max_cer": 0.1},
     "page_numbering": {"page_count": 2, "keywords": ["Preface"]},
-    "scanned_table": {"has_table": True},
+    "scanned_table": {"has_table": True, "max_cer": 0.1},
     "malformed_pdf": {"expects_rejection": True},
-    "scanned_english": {"page_count": 1},
-    "arabic_scan": {"page_count": 1},
-    "rotated_page": {"page_count": 1},
-    "skewed_page": {"page_count": 1},
-    "low_res_scan": {"page_count": 1},
+    "scanned_english": {"page_count": 1, "max_cer": 0.1},
+    "arabic_scan": {"page_count": 1, "max_cer": 0.2},
+    "rotated_page": {"page_count": 1, "max_cer": 0.1},
+    "skewed_page": {"page_count": 1, "max_cer": 0.1},
+    "low_res_scan": {"page_count": 1, "max_cer": 0.1},
     "docx_sample": {"page_count": 1},
     "pptx_sample": {"page_count": 1},
 }

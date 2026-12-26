@@ -129,6 +129,9 @@ def build_sidecar() -> Path:
             "pptx",
             "--collect-all",
             "arabic_reshaper",
+            # RapidOCR imports bidi only when it reads Arabic, so PyInstaller cannot see it.
+            "--collect-all",
+            "bidi",
             "--collect-data",
             "reportlab",
             # Exclude unused heavy scientific, dev, and GUI modules to optimize bundle size

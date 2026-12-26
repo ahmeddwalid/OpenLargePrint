@@ -18,41 +18,12 @@ from typing import List, Optional, Tuple
 from PIL import Image
 
 from openlargeprint.security.isolation import log_safe_info
+from openlargeprint.security.validator import MAX_IMAGE_DIMENSION
 from .base import CancellationToken, EngineCapabilities, EnginePageResult, OcrDetectedLine, OcrWord
 from .worker import OcrWorker
 
 MAX_CPU_THREADS = 8
 LOW_CONFIDENCE = 0.60
-
-
-def _is_arabic(ch: str) -> bool:
-    return "؀" <= ch <= "ۿ" or "ݐ" <= ch <= "ݿ" or "ﭐ" <= ch <= "﷿" or "ﹰ" <= ch <= "﻿"
-
-
-def arabic_visual_to_logical(text: str) -> str:
-    """Convert recogniser output from image order to reading order.
-
-    CTC recognisers read a line left to right, so Arabic comes out in visual
-    order. This is the same deterministic step PaddleOCR applies to its Arabic
-    models (``pred_reverse``): the line is reversed, and runs of non-Arabic
-    characters (digits, Latin words) are kept in their original direction.
-    """
-    runs: List[str] = []
-    current = ""
-    for ch in text:
-        if _is_arabic(ch) or ch in " ،؛؟":
-            if current and not (_is_arabic(current[-1]) or current[-1] in " ،؛؟"):
-                runs.append(current)
-                current = ""
-            current += ch
-        else:
-            if current and (_is_arabic(current[-1]) or current[-1] in " ،؛؟"):
-                runs.append(current[::-1])
-                current = ""
-            current += ch
-    if current:
-        runs.append(current[::-1] if (_is_arabic(current[-1]) or current[-1] in " ،؛؟") else current)
-    return "".join(reversed(runs)).strip()
 
 
 class PaddleRapidOcrEngine:
@@ -94,6 +65,12 @@ class PaddleRapidOcrEngine:
         params = {
             "Global.log_level": "error",
             "Global.use_cls": True,
+            # Detection finds lines on a copy at most 2000 px long ("max" mode);
+            # the lines are then cut from the page as rendered. RapidOCR's
+            # default shrinks the whole page to 2000 px first, which reads a
+            # 300 dpi A4 scan at about 170 dpi and loses Arabic dots.
+            "Global.max_side_len": MAX_IMAGE_DIMENSION,
+            "Det.limit_type": "max",
             "Det.model_path": str(det),
             "Det.ocr_version": OCRVersion.PPOCRV6, "Det.model_type": ModelType.SMALL,
             "Cls.model_path": str(cls),
@@ -147,9 +124,9 @@ class PaddleRapidOcrEngine:
             if not clean:
                 continue
             words: List[OcrWord] = []
-            if self.language == "ar":
-                clean = arabic_visual_to_logical(clean)
-            elif index < len(word_results):
+            # RapidOCR puts Arabic lines into reading order (python-bidi) but leaves
+            # their word boxes in image order, so Arabic lines are split by width later.
+            if self.language != "ar" and index < len(word_results):
                 for item in word_results[index] or ():
                     try:
                         word_text, word_score, word_box = item
