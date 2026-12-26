@@ -1,6 +1,7 @@
 /**
  * Page lists typed by the reader, and where they stopped reading (OUT-010).
  */
+import { POSITION_PREFIX, keepsHistory } from './history';
 
 /**
  * Parse "5", "3-7" or "1, 4, 10-12" into sorted original page numbers.
@@ -25,7 +26,6 @@ export function parsePageList(text: string, available: number[]): number[] | nul
   return Array.from(pages).sort((a, b) => a - b);
 }
 
-const POSITION_PREFIX = 'openlargeprint_position:';
 
 function positionKey(sourceFile: string, pageCount: number): string {
   return `${POSITION_PREFIX}${sourceFile}:${pageCount}`;
@@ -38,6 +38,7 @@ export function loadReadingPage(sourceFile: string, pageCount: number): number |
 }
 
 export function saveReadingPage(sourceFile: string, pageCount: number, page: number): void {
+  if (!keepsHistory()) return;
   try {
     localStorage.setItem(positionKey(sourceFile, pageCount), String(page));
   } catch {

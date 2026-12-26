@@ -15,6 +15,7 @@ import { sidecar } from './api/sidecarClient';
 import { UpdateInfo, checkForUpdates, isUpdateDismissed } from './api/update-checker';
 import { loadSettings, proposedOutputPath, saveSettings, SavedSettings } from './api/settings';
 import { applyInterfaceSize, InterfaceSize, loadInterfaceSize, saveInterfaceSize } from './api/interfaceSize';
+import { RECENT_DOCS_KEY, forgetHistory, keepsHistory } from './api/history';
 import { useI18n } from './i18n/i18n';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import {
@@ -31,9 +32,8 @@ import {
 
 type ViewMode = 'home' | 'progress' | 'review' | 'reader';
 
-const RECENT_DOCS_KEY = 'openlargeprint_recent_docs';
-
 function loadRecentDocs(): RecentDocumentItem[] {
+  if (!keepsHistory()) return [];
   try {
     const raw = localStorage.getItem(RECENT_DOCS_KEY);
     if (raw) {
@@ -46,6 +46,7 @@ function loadRecentDocs(): RecentDocumentItem[] {
 }
 
 function saveRecentDocs(items: RecentDocumentItem[]) {
+  if (!keepsHistory()) return;
   try {
     localStorage.setItem(RECENT_DOCS_KEY, JSON.stringify(items));
   } catch (e) {
@@ -408,6 +409,7 @@ export const App: React.FC = () => {
             onThemeChange={setTheme}
             interfaceSize={interfaceSize}
             onInterfaceSizeChange={setInterfaceSize}
+            onHistoryForgotten={() => setRecentDocs([])}
           />
         </div>
       </header>
@@ -518,7 +520,7 @@ export const App: React.FC = () => {
               }}
               onClearHistory={() => {
                 setRecentDocs([]);
-                localStorage.removeItem(RECENT_DOCS_KEY);
+                forgetHistory();
               }}
             />
           </div>
