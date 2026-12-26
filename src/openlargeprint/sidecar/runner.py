@@ -65,6 +65,8 @@ class SidecarRunner:
         self._job_inputs: Dict[str, str] = {}
         # Last built DocumentIR per job, so re-exports never re-extract or re-OCR (OUT-002).
         self._ir_stores: Dict[str, DocumentIR] = {}
+        # Jobs whose books are still held, oldest first (see _hold_job).
+        self._held_jobs: List[str] = []
         self._orchestrator = PipelineOrchestrator()
         self._output_lock = threading.Lock()
 
@@ -212,6 +214,20 @@ class SidecarRunner:
             )
         )
 
+    def _hold_job(self, job_id: str) -> None:
+        """Keep the books of this job and the one before it, and forget older ones.
+
+        The shell only ever works on its current job; the previous one is kept so
+        a conversion started over a running one cannot lose its book midway. A
+        long book's IR and review previews are large, so a session that converts
+        many books would otherwise keep all of them in memory.
+        """
+        self._held_jobs = [j for j in self._held_jobs if j != job_id] + [job_id]
+        for old in self._held_jobs[:-2]:
+            for store in (self._ir_stores, self._review_stores, self._job_inputs, self._cancel_flags):
+                store.pop(old, None)
+        self._held_jobs = self._held_jobs[-2:]
+
     def _handle_convert(self, data: dict, job_id: str) -> None:
         """Run document conversion with per-page progress and checkpointing (UI-002, UI-003)."""
         input_path = Path(data.get("file_path", "")).resolve()
@@ -226,6 +242,7 @@ class SidecarRunner:
             self.emit_event(CancelledEvent(job_id=job_id))
             return
         self._cancel_flags[job_id] = False
+        self._hold_job(job_id)
         self._review_stores[job_id] = []
         self._job_inputs[job_id] = str(input_path)
 
